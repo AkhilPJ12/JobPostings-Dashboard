@@ -21,9 +21,19 @@ describe('public Supabase contract', () => {
     }
   })
 
+  it('serves the taxonomy and hides missing profiles', async () => {
+    const taxonomy = await supabase.rpc('get_job_taxonomy')
+    expect(taxonomy.error).toBeNull()
+    expect(taxonomy.data).toMatchObject({ categories: require('../../docs/job-fields/taxonomy.json') })
+    const missing = await supabase.rpc('get_public_job_profile', { p_id: -1 })
+    expect(missing.error).toBeNull()
+    expect(missing.data).toBeNull()
+  })
+
   it('does not expose source or operations tables to the public key', async () => {
-    for (const table of ['jobs', 'companies', 'ai_enrichment_queue', 'scraper_runs'] as const) {
-      const { error } = await supabase.from(table).select('id').limit(1)
+    for (const table of ['jobs', 'companies', 'ai_enrichment_queue', 'scraper_runs',
+      'job_profiles', 'job_profile_tags', 'job_tags', 'job_categories', 'job_seniority_levels'] as const) {
+      const { error } = await supabase.from(table).select('*').limit(1)
       expect(error).not.toBeNull()
     }
   })

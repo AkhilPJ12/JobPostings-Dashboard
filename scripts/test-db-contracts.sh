@@ -13,6 +13,20 @@ psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f scripts/sql/2026-10-11-sou
 psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f scripts/sql/2026-10-12-source-summary.sql
 psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f scripts/sql/2026-10-13-inactive-retention.sql
 psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f scripts/sql/2026-10-14-enrichment-health.sql
+for pass in 1 2; do
+  psql "$TEST_DATABASE_URL" -X -q -1 -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-22-job-profiles.sql
+done
+psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f __tests__/db/job-profiles.sql
+psql "$TEST_DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c 'select public.get_job_taxonomy()' | node -e '
+  const assert = require("node:assert/strict")
+  const schema = require("./docs/job-fields/job.schema.json")
+  const categories = require("./docs/job-fields/taxonomy.json")
+  const identity = schema.properties.identity.properties
+  assert.deepEqual(Object.keys(categories), identity.category.enum)
+  assert.deepEqual(Object.values(categories).flat(), identity.tags.items.enum)
+  assert.deepEqual(JSON.parse(require("node:fs").readFileSync(0, "utf8")),
+    { categories, seniority: identity.seniority.anyOf[0].enum })
+'
 psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f __tests__/db/contracts.sql
 
 # Two separate clients must never claim the same queued source version.
