@@ -1,0 +1,56 @@
+{
+  "identity": {
+    "title": "Software Engineer, Multimedia & Multimodal AI",
+    "company": "Meta",
+    "department": "Engineering",
+    "category": "AI & Machine Learning",
+    "tags": [
+      "Multimodal AI",
+      "Model Evaluation"
+    ],
+    "seniority": "Senior"
+  },
+  "overview": "Meta’s Applied AI organization is building ways to improve and evaluate models that work with images, video, speech and other media. This senior engineer leads one area from research needs to reliable evaluation workflows.",
+  "responsibilities": [
+    "Set priorities and quality standards for a media capability.",
+    "Build evaluation pipelines and investigate model failures.",
+    "Work with researchers and mentor engineers."
+  ],
+  "qualifications": {
+    "required": [
+      "At least eight years in software engineering, or a PhD with at least five years. Both paths require depth in a media discipline.",
+      "Experience building multimedia pipelines and taking software systems from design through delivery.",
+      "Understanding of model training, evaluation and the effect of data quality."
+    ],
+    "preferred": [
+      "Experience evaluating multimodal models and designing benchmarks.",
+      "Familiarity with media standards and professional editing tools such as Premiere or Blender.",
+      "Experience with AI agents or human review workflows."
+    ],
+    "unspecified": []
+  },
+  "education": [
+    "Required — a relevant technical bachelor’s degree or equivalent practical experience.",
+    "A PhD is an alternative route to the shorter experience requirement."
+  ],
+  "workArrangement": {
+    "locations": [
+      "New York, NY"
+    ],
+    "workMode": null,
+    "employmentType": null,
+    "travel": null,
+    "relocation": null
+  },
+  "compensation": "$183,997–$257,000 per year (US)",
+  "sponsorship": "Not specified",
+  "security": {
+    "securityLevel": null,
+    "citizenship": null
+  },
+  "application": {
+    "postedDate": null,
+    "deadline": null,
+    "applicationUrl": "https://www.metacareers.com/profile/job_details/957354176761521"
+  }
+}

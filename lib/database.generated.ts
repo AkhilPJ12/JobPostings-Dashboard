@@ -182,6 +182,168 @@ export type Database = {
         };
         Relationships: [];
       };
+      job_categories: {
+        Row: {
+          id: number;
+          name: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          id: number;
+          name: string;
+        };
+        Update: {
+          id?: number;
+          name?: string;
+        };
+        Relationships: [];
+      };
+      job_profile_tags: {
+        Row: {
+          job_id: number;
+          tag_id: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          job_id: number;
+          tag_id: number;
+        };
+        Update: {
+          job_id?: number;
+          tag_id?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "job_profile_tags_job_id_fkey";
+            columns: ["job_id"];
+            isOneToOne: false;
+            referencedRelation: "job_profiles";
+            referencedColumns: ["job_id"];
+          },
+          {
+            foreignKeyName: "job_profile_tags_tag_id_fkey";
+            columns: ["tag_id"];
+            isOneToOne: false;
+            referencedRelation: "job_tags";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      job_profiles: {
+        Row: {
+          category_id: number;
+          citizenship: string | null;
+          compensation: string | null;
+          education: string[];
+          employment_type: string | null;
+          job_id: number;
+          locations: string[];
+          overview: string | null;
+          preferred_qualifications: string[];
+          relocation: string | null;
+          required_qualifications: string[];
+          responsibilities: string[];
+          security_level: string | null;
+          seniority_id: number | null;
+          source_hash: string;
+          sponsorship: string;
+          travel: string | null;
+          unspecified_qualifications: string[];
+          updated_at: string;
+          work_mode: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          category_id: number;
+          citizenship?: string | null;
+          compensation?: string | null;
+          education?: string[];
+          employment_type?: string | null;
+          job_id: number;
+          locations?: string[];
+          overview?: string | null;
+          preferred_qualifications?: string[];
+          relocation?: string | null;
+          required_qualifications?: string[];
+          responsibilities?: string[];
+          security_level?: string | null;
+          seniority_id?: number | null;
+          source_hash: string;
+          sponsorship?: string;
+          travel?: string | null;
+          unspecified_qualifications?: string[];
+          updated_at?: string;
+          work_mode?: string | null;
+        };
+        Update: {
+          category_id?: number;
+          citizenship?: string | null;
+          compensation?: string | null;
+          education?: string[];
+          employment_type?: string | null;
+          job_id?: number;
+          locations?: string[];
+          overview?: string | null;
+          preferred_qualifications?: string[];
+          relocation?: string | null;
+          required_qualifications?: string[];
+          responsibilities?: string[];
+          security_level?: string | null;
+          seniority_id?: number | null;
+          source_hash?: string;
+          sponsorship?: string;
+          travel?: string | null;
+          unspecified_qualifications?: string[];
+          updated_at?: string;
+          work_mode?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "job_profiles_category_id_fkey";
+            columns: ["category_id"];
+            isOneToOne: false;
+            referencedRelation: "job_categories";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "job_profiles_job_id_fkey";
+            columns: ["job_id"];
+            isOneToOne: true;
+            referencedRelation: "job_read_model";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "job_profiles_job_id_fkey";
+            columns: ["job_id"];
+            isOneToOne: true;
+            referencedRelation: "jobs";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "job_profiles_seniority_id_fkey";
+            columns: ["seniority_id"];
+            isOneToOne: false;
+            referencedRelation: "job_seniority_levels";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      job_seniority_levels: {
+        Row: {
+          id: number;
+          name: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          id: number;
+          name: string;
+        };
+        Update: {
+          id?: number;
+          name?: string;
+        };
+        Relationships: [];
+      };
       job_source_identities: {
         Row: {
           date_provenance: string;
@@ -203,6 +365,33 @@ export type Database = {
           source_posted_date?: string | null;
         };
         Relationships: [];
+      };
+      job_tags: {
+        Row: {
+          category_id: number;
+          id: number;
+          name: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          category_id: number;
+          id: number;
+          name: string;
+        };
+        Update: {
+          category_id?: number;
+          id?: number;
+          name?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "job_tags_category_id_fkey";
+            columns: ["category_id"];
+            isOneToOne: false;
+            referencedRelation: "job_categories";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       jobs: {
         Row: {
@@ -484,11 +673,38 @@ export type Database = {
         Returns: boolean;
       };
       get_job_facets: { Args: Record<PropertyKey, never>; Returns: Json };
+      get_job_taxonomy: { Args: Record<PropertyKey, never>; Returns: Json };
+      get_public_job_profile: { Args: { p_id: number }; Returns: Json };
       get_public_enrichment_health: { Args: Record<PropertyKey, never>; Returns: Json };
       get_public_job: { Args: { p_id: number }; Returns: Json };
       get_public_scraper_statuses: { Args: Record<PropertyKey, never>; Returns: Json };
       release_ai_enrichment: {
         Args: { p_delay_seconds?: number; p_lease_token: string; p_queue_id: number };
+        Returns: boolean;
+      };
+      publish_job_profile: {
+        Args: {
+          p_category: string;
+          p_citizenship?: string;
+          p_compensation?: string;
+          p_education?: string[];
+          p_employment_type?: string;
+          p_job_id: number;
+          p_locations?: string[];
+          p_overview?: string;
+          p_preferred?: string[];
+          p_relocation?: string;
+          p_required?: string[];
+          p_responsibilities?: string[];
+          p_security_level?: string;
+          p_seniority?: string;
+          p_source_hash: string;
+          p_sponsorship?: string;
+          p_tags: string[];
+          p_travel?: string;
+          p_unspecified?: string[];
+          p_work_mode?: string;
+        };
         Returns: boolean;
       };
       release_ai_worker_lease: { Args: { p_token: string }; Returns: boolean };
