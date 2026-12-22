@@ -1,4 +1,5 @@
 /** Scheduled and manual orchestrator for all registered sources. */
+import { appendFileSync } from 'node:fs'
 import { spawn } from 'child_process'
 import * as path from 'path'
 import { randomUUID } from 'crypto'
@@ -125,14 +126,19 @@ async function main() {
     await purgeInactiveJobs(180)
   }
   const group = process.env.GITHUB_RUN_ID || randomUUID()
-  const api = sources.filter(source => source.kind === 'api')
-  const browser = sources.filter(source => source.kind === 'browser')
-  const statuses: string[] = []
-  // Each source process may issue four HTTP requests. Keep one process per
-  // workflow worker so its request ceiling remains four, not sixteen.
-  for (const source of api) statuses.push(await runSource(source, group))
-  for (const source of browser) statuses.push(await runSource(source, group))
-  if (statuses.includes('Error')) process.exitCode = 1
+  // Keep collecting independent companies even if a lease or status write fails.
+  for (const source of sources) {
+    let status = 'Error'
+    try {
+      status = await runSource(source, group)
+    } catch (error) {
+      console.error(source.name, error)
+    }
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- **${source.name}** — ${status}\n`)
+    }
+    if (status !== 'Successful') process.exitCode = 1
+  }
 }
 
 if (process.argv[1]?.endsWith('scrape-all-jobs.ts') || process.argv[1]?.endsWith('scrape-all-jobs.js')) {

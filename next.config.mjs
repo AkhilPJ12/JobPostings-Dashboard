@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  distDir: process.env.SMOKE_BUILD === '1' ? '.next-smoke' : '.next',
   turbopack: {
     root: process.cwd(),
   },

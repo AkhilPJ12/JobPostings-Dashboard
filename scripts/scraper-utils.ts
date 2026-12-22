@@ -545,6 +545,9 @@ export async function upsertJobsBatch(
     batchSize = 50,
     preservePostedDate = false,
 ): Promise<number> {
+    // Bound trigger work per transaction even when an adapter requests larger batches.
+    if (!Number.isInteger(batchSize) || batchSize < 1) throw new Error('Invalid batch size')
+    batchSize = Math.min(batchSize, 10)
     let totalUpserted = 0
     let batchNum = 1
 
@@ -616,23 +619,26 @@ export async function upsertJobsBatch(
             continue
         }
 
-        const { error } = await supabase
-            .from('jobs')
-            .upsert(preparedBatch, {
-                onConflict: 'external_job_id',
-                ignoreDuplicates: false,
+        // A cancelled PostgreSQL statement rolled back. Split only that batch,
+        // never retry ambiguous network failures or already committed halves.
+        const pending = [preparedBatch]
+        while (pending.length) {
+            const rows = pending.shift()!
+            const { error } = await supabase.from('jobs').upsert(rows, {
+                onConflict: 'external_job_id', ignoreDuplicates: false,
             })
-
-        if (error) {
-            throw new Error(`Could not upsert batch ${batchNum}: ${error.message}`)
-        } else {
-            totalUpserted += preparedBatch.length
+            if (error?.code === '57014' && rows.length > 1) {
+                const mid = Math.floor(rows.length / 2)
+                pending.unshift(rows.slice(0, mid), rows.slice(mid))
+                continue
+            }
+            if (error) throw new Error(`Could not upsert batch ${batchNum}: ${error.message}`)
+            totalUpserted += rows.length
             if (activeScrapeCounters) {
-                for (const job of preparedBatch) activeScrapeCounters.writtenIds.add(job.external_job_id)
+                for (const job of rows) activeScrapeCounters.writtenIds.add(job.external_job_id)
                 console.log(`SCRAPE_PROGRESS_JSON:${JSON.stringify({ company: activeScrapeCounters.company,
                     written: activeScrapeCounters.writtenIds.size })}`)
             }
-            console.log(`   📦 Batch ${batchNum}: ${preparedBatch.length} upserted (${totalUpserted}/${jobs.length})`)
         }
         batchNum++
     }
@@ -687,7 +693,7 @@ export async function cleanupOldJobs(retentionDays = 14): Promise<number> {
     while (true) {
         const { data, error: selectError } = await supabase
             .from('jobs').select('id').eq('is_active', true)
-            .or(ineligible).order('id').limit(50)
+            .or(ineligible).order('id').limit(10)
         if (selectError) throw new Error(`Could not list old jobs: ${selectError.message}`)
         if (!data?.length) break
 
@@ -732,7 +738,7 @@ export async function purgeInactiveJobs(retentionDays = 180): Promise<number> {
     while (true) {
         const { data, error: selectError } = await supabase
             .from('jobs').select('id').eq('is_active', false)
-            .lt(retentionColumn, cutoff).order('id').limit(50)
+            .lt(retentionColumn, cutoff).order('id').limit(10)
         if (selectError) throw new Error(`Could not list inactive jobs: ${selectError.message}`)
         if (!data?.length) break
 

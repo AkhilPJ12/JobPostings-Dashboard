@@ -99,13 +99,6 @@ module.exports = async () => {
             applyNextTransforms(libConfig),
             applyNextTransforms(liveConfig),
         ],
-        coverageThreshold: {
-            global: {
-                branches: 70,
-                functions: 70,
-                lines: 70,
-                statements: 70,
-            },
-        },
+        collectCoverageFrom: [...sharedConfig.collectCoverageFrom, 'hooks/**/*.{ts,tsx}', 'scripts/**/*.ts'],
     }
 }

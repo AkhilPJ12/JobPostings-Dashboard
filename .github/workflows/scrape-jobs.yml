@@ -6,9 +6,17 @@ on:
     - cron: '0 20 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: production-ingestion
+  cancel-in-progress: false
+
 jobs:
   maintenance:
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -27,11 +35,12 @@ jobs:
 
   scrape:
     needs: maintenance
-    runs-on: ubuntu-latest
+    if: always() && !cancelled() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
         kind: [api, browser]
         batch: [0, 1, 2, 3]
