@@ -2,12 +2,37 @@ name: CI
 
 on:
   push:
+    branches: [dev, main]
   pull_request:
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  release-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Only this repository's dev branch can release to main
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          SOURCE: ${{ github.head_ref }}
+          REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [[ "$SOURCE" != dev || "$REPO" != "$GITHUB_REPOSITORY" ]]; then
+            echo "::error::Open a feature PR into dev first. Only dev can release to main."
+            exit 1
+          fi
+      - run: echo "Branch policy passed"
+
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
@@ -23,11 +48,14 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - run: pnpm test:unit --runInBand
-      - run: pnpm build
+      - name: Unit, integration, regression and scraper tests with coverage report
+        run: pnpm test:coverage --runInBand --coverageReporters=text-summary
+      - run: pnpm exec playwright install chromium --with-deps
+      - name: Smoke test the production build in Chromium
+        run: pnpm test:smoke
 
   db-contracts:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
       postgres:

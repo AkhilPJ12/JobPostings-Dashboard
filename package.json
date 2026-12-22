@@ -16,6 +16,7 @@
     "test": "pnpm test:unit",
     "test:unit": "jest --ignoreProjects live",
     "test:live": "jest --selectProjects live",
+    "test:smoke": "node scripts/smoke.mjs",
     "test:watch": "jest --ignoreProjects live --watch",
     "test:coverage": "jest --ignoreProjects live --coverage",
     "ci": "pnpm typecheck && pnpm test:unit && pnpm build",
