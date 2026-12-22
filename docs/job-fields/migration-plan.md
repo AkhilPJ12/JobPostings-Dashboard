@@ -1,0 +1,8 @@
+# Job data migration plan
+
+1. Inventory production and the Git baseline. Confirm project identity, row counts, column types, constraints, grants, triggers, pending migrations and the scheduled writer. Record differences before DDL.
+2. Preserve company and posting IDs, source records, scraper leases and existing read functions. Reuse existing fields where semantics match. Add normalized category, tag and seniority lookups and one optional structured profile per source posting. Support multiple tags, preserve qualification groups and invalidate stale profiles on source change. Keep the current workers operational without requiring an AI result.
+3. Seed the approved vocabulary deterministically. Protect internal tables with RLS and explicit grants. Use a curated read interface for visible postings. Keep enrichment off. Add versioned SQL, types and tests to the feature branch.
+4. Rehearse on disposable PostgreSQL. Check migrations, repeatability, valid and invalid writes, visibility, stale data, deletion, permissions and legacy RPCs. Test on the production shape in a rollback transaction before committing. Stop on schema mismatch, unexpected writers or validation failures.
+5. Deploy transactionally with a short lock timeout and no destructive replacement of existing tables. Verify production row counts, reference data, permissions and live reads. Use the protected feature → dev → main PR flow and verify CI and deployment.
+6. If a transaction fails, roll it back. If a post-deploy issue appears, keep existing readers on their current RPCs, stop new profile writes and correct the additive schema with a forward migration. Do not roll back by deleting source data.

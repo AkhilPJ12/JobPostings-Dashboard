@@ -1,0 +1,413 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Job posting display model, draft 1",
+  "type": "object",
+  "required": [
+    "identity",
+    "overview",
+    "responsibilities",
+    "qualifications",
+    "education",
+    "workArrangement",
+    "compensation",
+    "sponsorship",
+    "security",
+    "application"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "identity": {
+      "type": "object",
+      "required": [
+        "title",
+        "company",
+        "department",
+        "category",
+        "tags",
+        "seniority"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "company": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "department": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "category": {
+          "enum": [
+            "Software Engineering",
+            "AI & Machine Learning",
+            "Data & Analytics",
+            "Cloud & Infrastructure",
+            "Cybersecurity",
+            "Quality Engineering",
+            "Hardware & Embedded",
+            "IT & Business Systems",
+            "Solutions Engineering",
+            "Product Management",
+            "Design & UX"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "Software Development",
+              "Front-end",
+              "Back-end",
+              "Full-stack",
+              "Mobile",
+              "Android",
+              "iOS",
+              "Web",
+              "APIs",
+              "Distributed Systems",
+              "Developer Tools",
+              "Graphics",
+              "Search",
+              "Technical SEO",
+              "GenAI",
+              "ML Engineering",
+              "NLP",
+              "Computer Vision",
+              "MLOps",
+              "AI Agents",
+              "Multimodal AI",
+              "Model Evaluation",
+              "Inference",
+              "Recommendations",
+              "Forecasting",
+              "Deep Learning",
+              "Data Engineering",
+              "Data Science",
+              "Data Analytics",
+              "Business Intelligence",
+              "Data Platforms",
+              "Databases",
+              "Data Governance",
+              "Data Architecture",
+              "Experimentation",
+              "Cloud Engineering",
+              "Platform Engineering",
+              "DevOps",
+              "SRE",
+              "Networking",
+              "Observability",
+              "CI/CD",
+              "Data Centers",
+              "Cloud Cost Management",
+              "Developer Infrastructure",
+              "Security Engineering",
+              "Application Security",
+              "Cloud Security",
+              "Identity & Access",
+              "Security Operations",
+              "Detection & Response",
+              "Privacy",
+              "Governance & Risk",
+              "Offensive Security",
+              "Platform Security",
+              "AI Security",
+              "Software Testing",
+              "Test Automation",
+              "Manual Testing",
+              "Performance Testing",
+              "Hardware Testing",
+              "Quality Assurance",
+              "Embedded Systems",
+              "Firmware",
+              "Robotics",
+              "Semiconductors",
+              "Electronics",
+              "Hardware Design",
+              "GPU Computing",
+              "Enterprise Applications",
+              "IT Support",
+              "Systems Administration",
+              "CRM",
+              "ERP",
+              "Collaboration Systems",
+              "Business Automation",
+              "AV Systems",
+              "Solutions Architecture",
+              "Technical Support",
+              "Pre-sales",
+              "Implementation",
+              "Forward Deployment",
+              "Developer Relations",
+              "Customer Engineering",
+              "Partner Engineering",
+              "Product Strategy",
+              "Technical Product",
+              "Platform Product",
+              "Growth Product",
+              "AI Product",
+              "Data Product",
+              "Product Operations",
+              "Product Design",
+              "UX Research",
+              "Interaction Design",
+              "Design Systems",
+              "UI Design",
+              "Design Engineering"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "seniority": {
+          "anyOf": [
+            {
+              "enum": [
+                "Intern",
+                "New Grad / Entry",
+                "Mid-level",
+                "Upper Mid-level",
+                "Senior",
+                "Staff / Principal",
+                "Manager",
+                "Director / Head",
+                "Executive"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "overview": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "responsibilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "uniqueItems": true
+    },
+    "qualifications": {
+      "type": "object",
+      "required": [
+        "required",
+        "preferred",
+        "unspecified"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        },
+        "preferred": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        },
+        "unspecified": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "education": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "uniqueItems": true
+    },
+    "workArrangement": {
+      "type": "object",
+      "required": [
+        "locations",
+        "workMode",
+        "employmentType",
+        "travel",
+        "relocation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "locations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        },
+        "workMode": {
+          "anyOf": [
+            {
+              "enum": [
+                "Remote",
+                "Hybrid",
+                "Onsite"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "employmentType": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "travel": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "relocation": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "compensation": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "sponsorship": {
+      "enum": [
+        "Available",
+        "Not available",
+        "Not specified"
+      ]
+    },
+    "security": {
+      "type": "object",
+      "required": [
+        "securityLevel",
+        "citizenship"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "securityLevel": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "citizenship": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "application": {
+      "type": "object",
+      "required": [
+        "postedDate",
+        "deadline",
+        "applicationUrl"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "postedDate": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deadline": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "applicationUrl": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https?://[^/ ]+"
+        }
+      }
+    }
+  }
+}

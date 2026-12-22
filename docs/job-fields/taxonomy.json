@@ -1,0 +1,122 @@
+{
+  "Software Engineering": [
+    "Software Development",
+    "Front-end",
+    "Back-end",
+    "Full-stack",
+    "Mobile",
+    "Android",
+    "iOS",
+    "Web",
+    "APIs",
+    "Distributed Systems",
+    "Developer Tools",
+    "Graphics",
+    "Search",
+    "Technical SEO"
+  ],
+  "AI & Machine Learning": [
+    "GenAI",
+    "ML Engineering",
+    "NLP",
+    "Computer Vision",
+    "MLOps",
+    "AI Agents",
+    "Multimodal AI",
+    "Model Evaluation",
+    "Inference",
+    "Recommendations",
+    "Forecasting",
+    "Deep Learning"
+  ],
+  "Data & Analytics": [
+    "Data Engineering",
+    "Data Science",
+    "Data Analytics",
+    "Business Intelligence",
+    "Data Platforms",
+    "Databases",
+    "Data Governance",
+    "Data Architecture",
+    "Experimentation"
+  ],
+  "Cloud & Infrastructure": [
+    "Cloud Engineering",
+    "Platform Engineering",
+    "DevOps",
+    "SRE",
+    "Networking",
+    "Observability",
+    "CI/CD",
+    "Data Centers",
+    "Cloud Cost Management",
+    "Developer Infrastructure"
+  ],
+  "Cybersecurity": [
+    "Security Engineering",
+    "Application Security",
+    "Cloud Security",
+    "Identity & Access",
+    "Security Operations",
+    "Detection & Response",
+    "Privacy",
+    "Governance & Risk",
+    "Offensive Security",
+    "Platform Security",
+    "AI Security"
+  ],
+  "Quality Engineering": [
+    "Software Testing",
+    "Test Automation",
+    "Manual Testing",
+    "Performance Testing",
+    "Hardware Testing",
+    "Quality Assurance"
+  ],
+  "Hardware & Embedded": [
+    "Embedded Systems",
+    "Firmware",
+    "Robotics",
+    "Semiconductors",
+    "Electronics",
+    "Hardware Design",
+    "GPU Computing"
+  ],
+  "IT & Business Systems": [
+    "Enterprise Applications",
+    "IT Support",
+    "Systems Administration",
+    "CRM",
+    "ERP",
+    "Collaboration Systems",
+    "Business Automation",
+    "AV Systems"
+  ],
+  "Solutions Engineering": [
+    "Solutions Architecture",
+    "Technical Support",
+    "Pre-sales",
+    "Implementation",
+    "Forward Deployment",
+    "Developer Relations",
+    "Customer Engineering",
+    "Partner Engineering"
+  ],
+  "Product Management": [
+    "Product Strategy",
+    "Technical Product",
+    "Platform Product",
+    "Growth Product",
+    "AI Product",
+    "Data Product",
+    "Product Operations"
+  ],
+  "Design & UX": [
+    "Product Design",
+    "UX Research",
+    "Interaction Design",
+    "Design Systems",
+    "UI Design",
+    "Design Engineering"
+  ]
+}
