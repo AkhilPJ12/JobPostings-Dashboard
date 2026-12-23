@@ -163,3 +163,13 @@ it('checks the discipline for engineering managers', () => {
   expect(routeRole('Engineering Manager', '', 'Lead software engineers')?.category).toBe('Software Engineering')
   expect(routeRole('Engineering Manager', '', 'Manage refinery equipment')).toBeNull()
 })
+
+it('keeps infrastructure program management and specialized engineering roles', () => {
+  expect(routeRole('Principal Technical Program Manager - AWS EC2')?.category).toBe('Product Management')
+  expect(routeRole('Technical Program Manager', '', 'Own software delivery')?.category).toBe('Product Management')
+  expect(routeRole('Technical Program Manager, Construction')).toBeNull()
+  expect(routeRole('System Development Engineer I')?.category).toBe('Software Engineering')
+  expect(routeRole('Network Development Engineer')?.category).toBe('Cloud & Infrastructure')
+  expect(routeRole('AI Security Engineer')?.category).toBe('Cybersecurity')
+  expect(routeRole('Principal Accounting Manager, AWS Infrastructure & Supply Chain')).toBeNull()
+})
