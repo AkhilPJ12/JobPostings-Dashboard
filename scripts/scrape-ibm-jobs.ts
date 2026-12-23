@@ -29,6 +29,7 @@ type IbmHit = {
         title?: string
         url?: string
         description?: string
+        body?: string
         field_keyword_19?: string // location
         field_keyword_08?: string // department
     }
@@ -78,7 +79,7 @@ function buildPayload(from: number, size: number) {
         localeSelector: {},
         sm: { query: '', lang: 'zz' },
         _source: [
-            '_id', 'title', 'url', 'description', 'language', 'entitled',
+            '_id', 'title', 'url', 'body', 'description', 'language', 'entitled',
             'field_keyword_17', 'field_keyword_08', 'field_keyword_18', 'field_keyword_19',
         ],
     }
@@ -155,7 +156,7 @@ async function scrapeIBMJobs() {
             if (!title) continue
 
             const location = (src.field_keyword_19 || '').trim()
-            const rawDescription = src.description || ''
+            const rawDescription = src.body?.trim() || src.description || ''
             const quals = parseDescriptionQualifications(htmlToText(rawDescription))
             const description = htmlToText(rawDescription)
             const fullText = `${title}\n${description}`

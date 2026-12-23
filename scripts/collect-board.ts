@@ -1,3 +1,4 @@
+import { sameTitle } from '../lib/modules/ingestion/details'
 import { parseJobPosting } from '../lib/modules/ingestion/adapters/job-posting'
 import { z } from 'zod'
 import { boards, boardUrl, type BoardName } from '../lib/modules/ingestion/boards'
@@ -116,6 +117,11 @@ export async function collectBoard(
   const minimum = new Date(Date.parse(today) - 13 * 86400000).toISOString().slice(0, 10)
   const jobs = new Map<string, DbJob>()
   const prefix = name.toLowerCase().replace(/[^a-z0-9]/g, '')
+  // Use the tenant's country facet and still check each returned detail.
+  const usa = ['bc33aa3152ec42d4995f4791a106ed09']
+  const appliedFacets = name === 'Visa' ? { locationCountry: usa }
+    : name === 'Salesforce' ? { 'CF_-_REC_-_LRV_-_Job_Posting_Anchor_-_Country_from_Job_Posting_Location_Extended': usa }
+    : {}
   let fetched = 0,
     details = 0
   async function read(url: string, body?: object) {
@@ -211,7 +217,7 @@ export async function collectBoard(
       details++
       if (!response.ok) throw new Error(name + ' detail HTTP ' + response.status)
       const posting = parseJobPosting(await response.text())
-      if (!posting?.postedDate || posting.title !== j.text) {
+      if (!posting?.postedDate || !sameTitle(posting.title, j.text)) {
         noteSourceFailure('Missing or mismatched Lever publication evidence')
         continue
       }
@@ -227,6 +233,7 @@ export async function collectBoard(
         ? '/hcmRestApi/resources/latest/recruitingCEJobRequisition'
         : '.myworkdayjobs.com/wday/cxs/' + tenant.split('.')[0] + '/' + site)
     const seen = new Set<string>()
+    let expected = 0
     for (let offset = 0; ; offset += 20) {
       if (offset >= 4000 || details >= 500) {
         noteSourceFailure('Listing or detail budget reached')
@@ -276,9 +283,11 @@ export async function collectBoard(
         if (page.length < 20 || page.every((j) => j.PostedDate < minimum)) break
       } else {
         const page = wd.parse(
-          await read(root + '/jobs', { limit: 20, offset, appliedFacets: {}, searchText: '' }),
+          await read(root + '/jobs', { limit: 20, offset, appliedFacets, searchText: '' }),
         )
-        if (!page.jobPostings.length && offset < page.total)
+        // Workday returns total=0 on subsequent pages on some tenants.
+        if (!offset) expected = page.total
+        if (!page.jobPostings.length && offset < expected)
           throw new Error('Empty page before reported total')
         fetched += page.jobPostings.length
         for (const j of page.jobPostings) {
@@ -309,7 +318,7 @@ export async function collectBoard(
           )
         }
         if (page.jobPostings.length && seen.size === before) throw new Error('Repeated listing page')
-        if (offset + page.jobPostings.length >= page.total) break
+        if (offset + page.jobPostings.length >= expected) break
         if (page.jobPostings.length !== 20) throw new Error('Unexpected page size')
       }
       if (sample) break

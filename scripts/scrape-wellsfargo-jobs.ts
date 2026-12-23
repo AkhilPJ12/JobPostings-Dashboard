@@ -1,3 +1,4 @@
+import { sameTitle, wellsDescription } from '../lib/modules/ingestion/details'
 import { routeRole } from '../lib/modules/ingestion/domains'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
@@ -27,7 +28,7 @@ import {
 const CONFIG = {
     companyName: 'Wellsfargo',
     dateWindowDays: 14,
-    maxPages: 36, // Keep listing and detail work inside the ten-minute source deadline.
+    maxPages: 100, // Keep listing and detail work inside the ten-minute source deadline.
     detailConcurrency: 4,
 }
 
@@ -50,7 +51,7 @@ async function fetchWFDetail(context: BrowserContext, jobUrl: string): Promise<D
         await navigateSource(page, jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 })
         await sleep(randomDelay(2000, 4000))
 
-        return await page.evaluate(() => {
+        const raw = await page.evaluate(() => {
             const body = document.body.innerText || ''
             const lines = body.split('\n').map(l => l.trim()).filter(Boolean)
 
@@ -76,14 +77,11 @@ async function fetchWFDetail(context: BrowserContext, jobUrl: string): Promise<D
                 }
             }
 
-            // Description
-            const descStart = body.indexOf('Job Description')
-            const descAlt = body.indexOf('Why Wells Fargo')
-            const start = descStart > -1 ? descStart : descAlt
-            const desc = start > -1 ? body.slice(start, start + 3000).trim() : ''
-
-            return { title, location, department, timeType, postedDate: dateStr || null, jobId, description: desc.slice(0, 2000) }
+            return { title, location, department, timeType, postedDate: dateStr || null, jobId, body }
         })
+        const { body, ...detail } = raw
+        if (detail.jobId.toLowerCase() !== jobUrl.match(/\/(r-\d+)\//i)?.[1].toLowerCase()) return null
+        return { ...detail, description: wellsDescription(body, detail.jobId) }
     } catch {
         return null
     } finally {
@@ -124,7 +122,8 @@ async function scrapeWellsFargoJobs() {
             console.log(`📄 Page ${pageNum}...`)
             const page = await context.newPage()
             await navigateSource(page, url, { waitUntil: 'domcontentloaded', timeout: 60000 })
-            await sleep(randomDelay(3000, 6000))
+            await page.waitForFunction(() => document.querySelector('div.card.card-job') ||
+                /no jobs found|no results/i.test(document.body?.innerText || ''), null, { timeout: 12000 })
 
             const links = await page.evaluate(() => {
                 const cards = Array.from(document.querySelectorAll('div.card.card-job'))
@@ -149,7 +148,11 @@ async function scrapeWellsFargoJobs() {
                 }
             }
             console.log(`   ✅ ${added} new (${jobUrls.length} total)`)
-            if (added === 0) break
+            if (links.length < 20) break
+            if (added === 0) {
+                noteSourceFailure('Wells Fargo repeated a listing page')
+                break
+            }
             if (pageNum === CONFIG.maxPages) hitPageLimit = true
         }
 
@@ -201,6 +204,10 @@ async function scrapeWellsFargoJobs() {
                     continue
                 }
 
+                if (!sameTitle(d.title, batch[k].title) || !d.location || d.description.length < 300) {
+                    noteSourceFailure('Wells Fargo detail incomplete or title changed')
+                    continue
+                }
                 batchNew++
                 const title = d.title || batch[k].title
                 const fullText = [title, d.location, d.description].join('\n')
