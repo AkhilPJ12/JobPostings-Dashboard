@@ -1,3 +1,4 @@
+import { detailLocation } from '../lib/modules/ingestion/location'
 import { parseJobPosting } from '../lib/modules/ingestion/adapters/job-posting'
 import { currentPosting } from '../lib/modules/ingestion/window'
 import { navigateSource } from '../lib/modules/ingestion/browser'
@@ -56,7 +57,7 @@ async function fetchIntuitDetail(context: BrowserContext, jobUrl: string): Promi
             const title = titleEl?.textContent?.trim() || ''
 
             const catMatch = body.match(/Category\s*([^\n]+)/i)
-            const locMatch = body.match(/^Location\s+([^\n]+)/im)
+            const location = document.querySelector('main span.location')?.textContent?.trim() || ''
             const idMatch = body.match(/Job ID\s*(\d+)/i)
 
             // Find description — everything between "Apply Now" block and "Qualifications" or end
@@ -86,7 +87,7 @@ async function fetchIntuitDetail(context: BrowserContext, jobUrl: string): Promi
 
             return {
                 title,
-                location: locMatch?.[1]?.trim() || '',
+                location,
                 category: catMatch?.[1]?.trim() || '',
                 jobId: idMatch?.[1] || '',
                 description: desc,
@@ -95,7 +96,7 @@ async function fetchIntuitDetail(context: BrowserContext, jobUrl: string): Promi
             }
         })
         if (detail.title.trim().toLowerCase() !== posting.title.toLowerCase()) return null
-        return { ...detail, postedDate: posting.postedDate, location: detail.location || posting.location }
+        return { ...detail, postedDate: posting.postedDate, location: detailLocation(detail.location, posting.location) }
     } catch {
         return null
     } finally {
@@ -216,7 +217,7 @@ async function scrapeIntuitJobs() {
                 if (!d) continue
                 const listJob = batch[k]
                 const title = d?.title || listJob.title
-                const location = d?.location || listJob.location || ''
+                const location = detailLocation(d.location, listJob.location)
                 const fullText = [title, location, d?.description || ''].join('\n')
 
                 const job: DbJob = {

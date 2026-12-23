@@ -1,3 +1,4 @@
+import { detailLocation } from '../lib/modules/ingestion/location'
 import { routeRole } from '../lib/modules/ingestion/domains'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 /**
@@ -48,6 +49,7 @@ type ListJob = {
 }
 
 type DetailData = {
+    location?: string
     summary: string
     description: string
     responsibilities: string[]
@@ -80,6 +82,7 @@ async function fetchAppleJobDetail(context: BrowserContext, jobUrl: string): Pro
         })
 
         return {
+            location: await page.locator('#jobdetails-joblocation').first().textContent({timeout: 1200}).catch(() => null) || '',
             summary: sections['Summary']?.text || '',
             description: sections['Description']?.text || '',
             responsibilities: sections['Responsibilities']?.items || [],
@@ -214,6 +217,7 @@ async function scrapeAppleJobs() {
             )
             const batchJobs: DbJob[] = batch.map((j, idx) => {
                 const detail = results[idx]
+                const location = detailLocation(detail.location, j.location)
                 const descParts: string[] = []
                 if (detail.summary) descParts.push(detail.summary)
                 if (detail.description) descParts.push(detail.description)
@@ -225,13 +229,13 @@ async function scrapeAppleJobs() {
                     company_id: company.id,
                     external_job_id: `apple_${j.id}`,
                     title: j.title,
-                    location: j.location || '',
-                    location_type: determineLocationType(j.location),
+                    location,
+                    location_type: determineLocationType(location),
                     department: normalizeDepartment(j.team || 'General', j.title),
                     employment_type: determineEmploymentType(j.title),
                     posted_date: parsePostedDate(j.dateText)!,
                     description: fullDescription || j.title,
-                    summary: detail.summary || `${j.title} at Apple - ${j.location}`,
+                    summary: detail.summary || `${j.title} at Apple - ${location}`,
                     required_qualifications: detail.minQualifications,
                     preferred_qualifications: detail.prefQualifications,
                     pay_range: extractPayRange(detail.payBenefits || fullDescription),
