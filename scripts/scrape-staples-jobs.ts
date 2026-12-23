@@ -1,3 +1,4 @@
+import { routeRole } from '../lib/modules/ingestion/domains'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 /**
  * Staples Jobs Scraper
@@ -24,7 +25,7 @@ import {
 const CONFIG = {
     companyName: 'Staples',
     dateWindowDays: 14,
-    maxPages: 12,
+    maxPages: 36,
     detailConcurrency: 4,
     listingBudgetMs: 120000,
     sourceBudgetMs: 480000,
@@ -196,7 +197,7 @@ async function scrapeStaplesJobs() {
             for (const l of links) {
                 if (!seenUrls.has(l.url)) {
                     seenUrls.add(l.url)
-                    jobUrls.push(l)
+                    if (routeRole(l.title)) jobUrls.push(l)
                     added++
                 }
             }

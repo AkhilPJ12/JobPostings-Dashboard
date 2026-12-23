@@ -56,6 +56,7 @@ async function scrapeDatevantJobs() {
     const data = await resp.json() as { jobs: GreenhouseJob[] }
     console.log(`📊 Total jobs from API: ${data.jobs?.length || 0}`)
 
+    if (!Array.isArray(data.jobs) || !data.jobs.length) throw new Error('Unexpected empty or malformed board')
     const collectedJobs: DbJob[] = []
     let dateSkipped = 0
     let locationSkipped = 0

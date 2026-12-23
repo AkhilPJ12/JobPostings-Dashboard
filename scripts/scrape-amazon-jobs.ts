@@ -432,7 +432,8 @@ async function scrapeCareerUrl(
                 console.log(`📊 Total matching jobs from this URL: ${totalHits.toLocaleString()}`)
             }
 
-            if (!response.jobs || response.jobs.length === 0) {
+            if (!Array.isArray(response.jobs)) throw new Error('Missing Amazon listing array')
+            if (response.jobs.length === 0) {
                 console.log('📭 No more jobs returned. Done with this URL.')
                 break
             }

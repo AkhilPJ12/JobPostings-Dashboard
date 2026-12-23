@@ -1,3 +1,4 @@
+import { routeRole } from '../lib/modules/ingestion/domains'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 /**
  * Generic Workday Jobs Scraper
@@ -174,7 +175,8 @@ async function scrapeOneWorkdayUrl(
                 appliedFacets,
             })
 
-            if (!list?.jobPostings?.length) {
+            if (!Array.isArray(list?.jobPostings) || (!list.jobPostings.length && (!offset || offset < (list.total || 0)))) throw new Error('Missing Workday listings or failed request')
+            if (!list.jobPostings.length) {
                 console.log('📭 No more jobs found. Done.')
                 break
             }
@@ -201,6 +203,7 @@ async function scrapeOneWorkdayUrl(
                     continue
                 }
 
+                if (!routeRole(title)) continue
                 // Fetch detail page for full description
                 const details = await page.evaluate(async (args) => {
                     if (!args.externalPath) return null
@@ -215,6 +218,7 @@ async function scrapeOneWorkdayUrl(
                 })
 
                 const detail = details?.jobPostingInfo
+                if (!detail?.jobDescription) throw new Error('Workday job detail missing')
                 const detailDescription = cleanHtml(detail?.jobDescription || '')
                 const quals = parseDescriptionQualifications(detailDescription)
                 const detailLocation = detail?.location?.trim() || location
@@ -263,7 +267,7 @@ async function scrapeOneWorkdayUrl(
 
             console.log(`   ✅ ${newJobs} new jobs (${collectedJobs.length} total), ${dateSkipped} date-skipped`)
 
-            if (newJobs === 0) consecutiveEmpty++
+            if (dateSkipped === list.jobPostings.length) consecutiveEmpty++
             else consecutiveEmpty = 0
 
             if (consecutiveEmpty >= 3) {

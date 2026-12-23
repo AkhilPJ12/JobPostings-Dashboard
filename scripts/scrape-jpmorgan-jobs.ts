@@ -101,6 +101,7 @@ async function scrapeJPMorganJobs() {
         }
 
         const data = await resp.json() as { items?: { requisitionList?: Requisition[] }[] }
+        if (!Array.isArray(data.items?.[0]?.requisitionList)) throw new Error('Malformed listing response')
         const reqs = data.items?.[0]?.requisitionList || []
 
         if (reqs.length === 0) {

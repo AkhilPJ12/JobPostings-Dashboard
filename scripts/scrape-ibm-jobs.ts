@@ -120,6 +120,7 @@ async function scrapeIBMJobs() {
         }
 
         const data = await resp.json() as { hits?: { hits?: IbmHit[] } }
+        if (!Array.isArray(data.hits?.hits)) throw new Error('Malformed listing response')
         const hits = data.hits?.hits || []
 
         if (hits.length === 0) {

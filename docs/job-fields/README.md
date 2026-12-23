@@ -21,6 +21,7 @@ Pick one or more [domain tags](taxonomy.json). The groups below organize the voc
 | Solutions Engineering | Solutions Architecture, Technical Support, Pre-sales, Implementation, Forward Deployment, Developer Relations, Customer Engineering, Partner Engineering |
 | Product Management | Product Strategy, Technical Product, Platform Product, Growth Product, AI Product, Data Product, Product Operations |
 | Design & UX | Product Design, UX Research, Interaction Design, Design Systems, UI Design, Design Engineering |
+| Supply Chain | Supply Chain Operations, Demand Planning, Supply Planning, Inventory Optimization, Procurement, Strategic Sourcing, Supplier Management, Logistics Planning, Transportation Analytics, Manufacturing Planning, S&OP, Supply Chain Analytics |
 
 Use Software Development for a clearly general software role. If the domain itself is unclear, hold the posting for review before publication. Skip confirmed out-of-scope openings.
 
@@ -63,8 +64,8 @@ Missing scalar values are null, displayed as “Not specified”. Missing lists 
 
 ## Database integration
 
-Apply the [migration](../../scripts/sql/2026-12-22-job-profiles.sql) in one transaction after the October migrations. Use `get_job_taxonomy()` to load categories, domain tags and seniority. Keep the JSON files and seed data synchronized. CI compares them on a disposable database.
+Apply the [migration](../../scripts/sql/2026-12-22-job-profiles.sql) in one transaction after the October migrations. Then apply [domain routing](../../scripts/sql/2026-12-23-domain-routing.sql) for automatic publication on new source versions. Use `get_job_taxonomy()` to load categories, domain tags and seniority. Keep the JSON files and seed data synchronized. CI compares them on a disposable database.
 
-Scrapers continue writing to `jobs`. A trusted worker can call `publish_job_profile` with the job ID, current source hash, category, tags and optional fields. A false result means the job is missing, inactive or changed. Invalid vocabulary raises an error. A successful write replaces the entire profile and tag set. Pass all fields you want to retain. No worker is enabled by this migration.
+Scrapers continue writing to `jobs`. The routing trigger calls `publish_job_profile` with the job ID, current source hash, category, tags and optional fields. A false result means the job is missing, inactive or changed. Invalid vocabulary raises an error. A successful write replaces the entire profile and tag set. Pass all fields you want to retain. The trigger publishes classification even while AI is off. It copies validated evidence fields only from a matching enrichment result.
 
 Use `get_public_job_profile(p_id)` to read a current profile. It returns null for missing, unpublished, stale or ineligible jobs. The existing dashboard can keep using `get_public_job`. Profiles reuse the source application link, dates and employer. Empty overview, qualification groups (required and preferred), locations, work mode, employment type and compensation can fall back to the curated job data. Deleting a source job also deletes its profile and tag links.

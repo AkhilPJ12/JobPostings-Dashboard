@@ -102,8 +102,13 @@ async function scrapeVisaJobs() {
         }
 
         const data = await resp.json() as { jobDetails?: VisaApiJob[] }
+        if (!Array.isArray(data.jobDetails)) throw new Error('Malformed listing response')
         const rawJobs = data.jobDetails || []
 
+        if (!page && rawJobs.length && rawJobs.every(job => {
+            const day = parsePostedDate(job.createdOn || null)
+            return !day || !isWithinDaysOrFuture(day, CONFIG.dateWindowDays)
+        })) throw new Error('Visa feed contains no current dates. Verify Workday migration.')
         if (rawJobs.length === 0) {
             console.log('📭 No more jobs. Done.')
             break

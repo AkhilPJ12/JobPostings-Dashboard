@@ -150,6 +150,7 @@ async function scrapeSalesforceJobs() {
     let hasAnyPostedDate = false
     let jobsWithoutDate = 0
 
+    if (!result.jobs.length) throw new Error('No listing data returned by salesforce')
     for (const j of result.jobs) {
         let postedDate = parsePostedDate(j.dateText)
         let detailDescription = cleanHtml(j.text)

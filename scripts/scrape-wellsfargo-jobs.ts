@@ -1,3 +1,4 @@
+import { routeRole } from '../lib/modules/ingestion/domains'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
 /**
@@ -26,7 +27,7 @@ import {
 const CONFIG = {
     companyName: 'Wellsfargo',
     dateWindowDays: 14,
-    maxPages: 12, // Keep listing and detail work inside the ten-minute source deadline.
+    maxPages: 36, // Keep listing and detail work inside the ten-minute source deadline.
     detailConcurrency: 4,
 }
 
@@ -143,7 +144,7 @@ async function scrapeWellsFargoJobs() {
             for (const l of links) {
                 if (!seenUrls.has(l.url)) {
                     seenUrls.add(l.url)
-                    jobUrls.push(l)
+                    if (routeRole(l.title)) jobUrls.push(l)
                     added++
                 }
             }
