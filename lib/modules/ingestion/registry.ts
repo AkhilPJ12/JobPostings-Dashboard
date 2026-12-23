@@ -1,3 +1,4 @@
+import { boards } from './boards'
 import type { SourceKind } from './contracts'
 
 export interface RegisteredSource {
@@ -7,7 +8,14 @@ export interface RegisteredSource {
   args?: string[]
 }
 
-export const SOURCES: RegisteredSource[] = [
+// Candidates stay read-only until their feed and details pass a live check.
+const boardSources = Object.keys(boards).map((name): RegisteredSource => ({
+  name,
+  script: 'scrape-board-jobs.ts',
+  kind: 'api',
+  args: [name],
+}))
+const legacy: RegisteredSource[] = [
   { name: 'Amazon', script: 'scrape-amazon-jobs.ts', kind: 'api' },
   { name: 'IBM', script: 'scrape-ibm-jobs.ts', kind: 'api' },
   { name: 'Visa', script: 'scrape-visa-jobs.ts', kind: 'api' },
@@ -36,8 +44,12 @@ export const SOURCES: RegisteredSource[] = [
   { name: 'Wipro', script: 'scrape-wipro-jobs.ts', kind: 'browser' },
 ]
 
+export const SOURCES = [
+  ...legacy,
+  ...boardSources.filter((source) => !boards[source.name as keyof typeof boards].startsWith('workday/')),
+]
+
 export function partitionSources(kind: SourceKind, batch: number, batches = 4): RegisteredSource[] {
   if (!Number.isInteger(batch) || batch < 0 || batch >= batches) throw new Error('Invalid source batch')
-  return SOURCES.filter(source => source.kind === kind)
-    .filter((_, index) => index % batches === batch)
+  return SOURCES.filter((source) => source.kind === kind).filter((_, index) => index % batches === batch)
 }

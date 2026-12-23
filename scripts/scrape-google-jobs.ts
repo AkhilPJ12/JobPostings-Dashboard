@@ -1,3 +1,4 @@
+import { routeRole } from '../lib/modules/ingestion/domains'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
 import { validSourceUrl } from '../lib/modules/ingestion/urls'
@@ -250,7 +251,7 @@ async function _runGoogleUrl(baseUrl: string, pages: number, requireDate: boolea
                 collected.push(j)
             }
 
-            if (requireDate && !hasAnyPostedDate && pageNum >= 3) {
+            if (requireDate && !hasAnyPostedDate && pageNum >= 10) {
                 return { hasDate: false, jobs: collected }
             }
 
@@ -330,7 +331,7 @@ async function scrapeGoogleJobs() {
         }
         if (!result.hasDate) {
             console.log('⚠️ No list posting dates. Publishing source listings with first-seen provenance.')
-            noteSourceFailure('Google listing dates unavailable; scan ended after the first three pages')
+            noteSourceFailure('Google listing dates unavailable; scan ended after the first ten pages')
         }
     }
 
@@ -338,6 +339,7 @@ async function scrapeGoogleJobs() {
     let detailFetched = 0
     let detailDateAttempts = 0
     for (const j of result.jobs) {
+        if (!routeRole(j.title)) continue
         let postedDate = parsePostedDate(j.dateText || looksLikeDate(j.text))
 
         // If no date from list page, try fetching the detail page JSON-LD

@@ -24,6 +24,8 @@ const CONFIG = {
 }
 
 type AshbyJob = {
+    isListed?: boolean
+    address?: { postalAddress?: {addressCountry?: string} }
     id: string
     title: string
     department: string
@@ -56,6 +58,7 @@ async function scrapeOpenAIJobs() {
     const data = await resp.json() as { jobs: AshbyJob[] }
     console.log(`📊 Total jobs from API: ${data.jobs?.length || 0}`)
 
+    if (!Array.isArray(data.jobs) || !data.jobs.length) throw new Error('Unexpected empty or malformed board')
     const collectedJobs: DbJob[] = []
     let dateSkipped = 0, locationSkipped = 0
 
@@ -67,7 +70,8 @@ async function scrapeOpenAIJobs() {
         }
 
         const location = j.location || ''
-        if (location && !isUSLocation(location) && !j.isRemote && !location.toLowerCase().includes('remote')) {
+        const country = j.address?.postalAddress?.addressCountry
+        if (j.isListed === false || (country ? country !== 'United States' : !isUSLocation(location))) {
             locationSkipped++; continue
         }
 

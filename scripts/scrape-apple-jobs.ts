@@ -1,3 +1,4 @@
+import { routeRole } from '../lib/modules/ingestion/domains'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 /**
  * Apple Jobs Scraper
@@ -167,6 +168,7 @@ async function scrapeAppleJobs() {
                 if (!postedDate) { skipped++; continue }
                 if (!isWithinDaysOrFuture(postedDate, CONFIG.dateWindowDays)) { oldCount++; skipped++; continue }
 
+                if (!routeRole(j.title)) continue
                 listJobs.push(j)
                 kept++
             }

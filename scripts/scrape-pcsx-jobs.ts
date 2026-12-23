@@ -360,12 +360,12 @@ async function runNvidiaApiPages(
         })
 
         if (!resp.ok) {
-            console.log(`   ⚠️ API error ${resp.status}. Stopping.`)
-            break
+            throw new Error('Listing HTTP '+resp.status)
         }
 
         const data = await resp.json() as { data?: { positions?: NvidiaPosition[] } }
-        const positions = data.data?.positions || []
+        if (!Array.isArray(data.data?.positions)) throw new Error('Malformed position list')
+        const positions = data.data.positions
 
         if (positions.length === 0) {
             console.log('📭 No more jobs found. Done.')
@@ -511,7 +511,8 @@ async function runNvidiaWorkdayPages(
                 locationHierarchy1: sourceInfo.locationHierarchy1,
             })
 
-            if (!list?.jobPostings?.length) {
+            if (!list?.jobPostings) throw new Error('Missing NVIDIA Workday listings')
+            if (!list.jobPostings.length) {
                 console.log('📭 No more jobs found. Done.')
                 break
             }
@@ -655,12 +656,12 @@ async function runMicrosoftApiPages(
         })
 
         if (!resp.ok) {
-            console.log(`   ⚠️ API error ${resp.status}. Stopping.`)
-            break
+            throw new Error('Listing HTTP '+resp.status)
         }
 
         const data = await resp.json() as MicrosoftSearchResponse
-        const positions = data.data?.positions || []
+        if (!Array.isArray(data.data?.positions)) throw new Error('Malformed position list')
+        const positions = data.data.positions
         if (positions.length === 0) {
             console.log('📭 No more jobs found. Done.')
             break

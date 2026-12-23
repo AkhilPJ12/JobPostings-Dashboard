@@ -163,6 +163,7 @@ async function scrapeMetaJobs() {
 
     const collectedJobs: DbJob[] = []
     const seen = new Set<string>()
+    if (!result.jobs.length) throw new Error('No listing data returned by meta')
     for (const j of result.jobs) {
         if (seen.has(j.id)) continue
         seen.add(j.id)

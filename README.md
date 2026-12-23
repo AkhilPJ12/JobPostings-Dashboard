@@ -2,7 +2,7 @@
 
 [Live dashboard](https://job-postings-dashboard.vercel.app/)
 
-A Next.js and Supabase dashboard that collects recent public job postings from 26 companies. The dashboard reads paged public projections. Company scrapers save source data; a separate Ollama Cloud worker may add validated summaries and extracted facts.
+A Next.js and Supabase dashboard that schedules collection from 32 companies. The dashboard reads paged public projections. Company scrapers save source data; a separate Ollama Cloud worker may add validated summaries and extracted facts.
 
 ## Architecture
 
@@ -34,11 +34,11 @@ The ingestion contract and source normalization live under `lib/modules/ingestio
 
 Use Node 24 and pnpm 9. Run `pnpm install --frozen-lockfile`, then copy `.env.example` to `.env.local` and fill in the Supabase credentials. The anon key is for curated reads; keep the service role key and `OLLAMA_API_KEY` on the server or in GitHub Actions secrets.
 
-For a new database, apply `scripts/sql/0000-base-schema.sql` first and create company records with the career URLs required by their scrapers. On an existing project, retain its `jobs` and `companies` tables. Apply `scripts/sql/create-scraper-runs.sql` and `scripts/sql/ai-enrichment.sql` if needed. Then apply `scripts/sql/2026-10-10-architecture.sql`, `scripts/sql/2026-10-11-source-provenance.sql`, `scripts/sql/2026-10-12-source-summary.sql`, `scripts/sql/2026-10-13-inactive-retention.sql`, `scripts/sql/2026-10-14-enrichment-health.sql`, and [job profiles](scripts/sql/2026-12-22-job-profiles.sql) in order. The later migrations hide unproven scraper-written summaries, retain the date content first became inactive, and exclude superseded queue versions from pending health. Review the migrations against the actual Supabase schema before running them on production; they revoke direct anon/authenticated access to source and operations tables. The legacy `raw_job_payload` contains a normalized scraper snapshot, not the original HTTP response.
+For a new database, apply `scripts/sql/0000-base-schema.sql` first and create company records with the career URLs required by their scrapers. On an existing project, retain its `jobs` and `companies` tables. Apply `scripts/sql/create-scraper-runs.sql` and `scripts/sql/ai-enrichment.sql` if needed. Then apply `scripts/sql/2026-10-10-architecture.sql`, `scripts/sql/2026-10-11-source-provenance.sql`, `scripts/sql/2026-10-12-source-summary.sql`, `scripts/sql/2026-10-13-inactive-retention.sql`, `scripts/sql/2026-10-14-enrichment-health.sql`, [job profiles](scripts/sql/2026-12-22-job-profiles.sql), and [domain routing](scripts/sql/2026-12-23-domain-routing.sql) in order. The later migrations hide unproven scraper-written summaries, retain the date content first became inactive, and exclude superseded queue versions from pending health. Review the migrations against the actual Supabase schema before running them on production; they revoke direct anon/authenticated access to source and operations tables. The legacy `raw_job_payload` contains a normalized scraper snapshot, not the original HTTP response.
 
 `lib/database.generated.ts` is generated from the versioned baseline and migrations on a disposable PostgreSQL database; `lib/supabase.ts` imports those types. Regenerate with `pnpm dlx supabase gen types typescript --db-url "$SUPABASE_DB_URL" --schema public > lib/database.generated.ts` after applying the migrations. The production database may contain legacy columns that require reconciliation.
 
-If an existing production project already has migrations through `2026-10-11-source-provenance.sql`, apply the four newer files without dropping any tables: open **Supabase Dashboard → SQL Editor → New query**, copy the entire contents of `2026-10-12-source-summary.sql`, and click **Run**. Repeat for `2026-10-13-inactive-retention.sql`, `2026-10-14-enrichment-health.sql`, then `2026-12-22-job-profiles.sql` in a single transaction, waiting for each query to succeed before opening the next. Verify the retention column with `select inactive_since_at from public.jobs limit 1;`. The service role API key cannot execute these schema migrations through the app or scraper workflow.
+If an existing production project already has migrations through `2026-10-11-source-provenance.sql`, apply the five newer files without dropping any tables: open **Supabase Dashboard → SQL Editor → New query**, copy the entire contents of `2026-10-12-source-summary.sql`, and click **Run**. Repeat for `2026-10-13-inactive-retention.sql`, `2026-10-14-enrichment-health.sql`, `2026-12-22-job-profiles.sql`, then `2026-12-23-domain-routing.sql`, each in its own transaction, waiting for each query to succeed before opening the next. Verify the retention column with `select inactive_since_at from public.jobs limit 1;`. The service role API key cannot execute these schema migrations through the app or scraper workflow.
 
 ## Run and operate
 
@@ -82,10 +82,16 @@ Use an annotated set of at least 50 representative postings and adversarial case
 
 The evaluation file is a JSON array of `{ "reviewed": true, "source": { ...normalized scraper fields... }, "expected": { ... } }`. Each `expected` object has nullable strings for `payRange`, `h1bSponsorship`, `securityClearance`, `locationType`, `employmentType`, and `department`, plus string arrays for `requiredQualifications` and `preferredQualifications`. Set `reviewed` to true only after verifying every expected value; use `null` only when the original posting does not explicitly state the fact. The evaluator adds six checked-in adversarial fixtures to the 50 reviewed real postings.
 
-## Supported Companies (26)
+## Scheduled Companies (32)
 
 | Company | Scraper | Date Source |
 |---|---|---|
+| SpaceX | `scrape-board-jobs.ts` | Greenhouse first publication |
+| Anduril Industries | `scrape-board-jobs.ts` | Greenhouse first publication |
+| Databricks | `scrape-board-jobs.ts` | Greenhouse first publication |
+| Snowflake | `scrape-board-jobs.ts` | Ashby publication |
+| Palantir | `scrape-board-jobs.ts` | First-seen |
+| Dell | `scrape-board-jobs.ts` | Oracle |
 | Amazon | `scrape-amazon-jobs.ts` | API |
 | Microsoft | `scrape-pcsx-jobs.ts` | API |
 | Nvidia | `scrape-pcsx-jobs.ts` | Workday API |
