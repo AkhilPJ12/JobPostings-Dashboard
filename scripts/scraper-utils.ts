@@ -1,3 +1,4 @@
+import { currentPosting, postingWindow } from '../lib/modules/ingestion/window'
 import { routeRole, roleLevel } from '../lib/modules/ingestion/domains'
 /**
  * Shared Scraper Utilities
@@ -549,7 +550,13 @@ export async function upsertJobsBatch(
     // Bound trigger work per transaction even when an adapter requests larger batches.
     if (!Number.isInteger(batchSize) || batchSize < 1) throw new Error('Invalid batch size')
     const counters = activeScrapeCounters
+    const window = postingWindow()
     jobs = jobs.flatMap(job => {
+        if (preservePostedDate || job.sourceDateProvenance === 'first_seen' ||
+            !currentPosting(job.posted_date, job.end_date, window)) {
+            counters?.rejectedIds.add(job.external_job_id)
+            return []
+        }
         const route = routeRole(job.title, job.structuredSourceFields?.department || '', job.description)
         if (!route) {
             counters?.rejectedIds.add(job.external_job_id)
@@ -596,33 +603,9 @@ export async function upsertJobsBatch(
             existingRecords.map(row => [row.external_job_id, row])
         )
 
-        const firstSeenIds = batch.filter(job =>
-            (preservePostedDate || job.sourceDateProvenance === 'first_seen') &&
-            !existingByExternalId.has(job.external_job_id)).map(job => job.external_job_id)
-        const identityDates = new Map<string, string>()
-        if (firstSeenIds.length) {
-            const { data: identities, error: identityError } = await supabase
-                .from('job_source_identities').select('external_job_id,first_seen_at')
-                .in('external_job_id', firstSeenIds)
-            if (identityError) throw new Error(`Could not load first-seen identities: ${identityError.message}`)
-            for (const identity of identities || []) {
-                identityDates.set(identity.external_job_id, identity.first_seen_at.slice(0, 10))
-            }
-        }
-        const normalizedBatch = batch.map(job => prepareJobForAiUpsert(job,
-            existingByExternalId.get(job.external_job_id) || null,
-            { preservePostedDate, firstSeenDate: identityDates.get(job.external_job_id) }))
-        const preparedBatch = normalizedBatch
-            // Once purged, an old undated posting should remain only as a
-            // minimal identity record, even if the source still lists it.
-            .filter(job => job.is_active || existingByExternalId.has(job.external_job_id))
-        if (activeScrapeCounters) {
-            for (const job of normalizedBatch) {
-                if (job.is_active || existingByExternalId.has(job.external_job_id)) {
-                    activeScrapeCounters.eligibleIds.add(job.external_job_id)
-                } else activeScrapeCounters.rejectedIds.add(job.external_job_id)
-            }
-        }
+        const preparedBatch = batch.map(job => prepareJobForAiUpsert(job,
+            existingByExternalId.get(job.external_job_id) || null)).filter(job => job.is_active)
+        for (const row of preparedBatch) counters?.eligibleIds.add(row.external_job_id)
 
         if (!preparedBatch.length) {
             console.log(`   📦 Batch ${batchNum}: all ${batch.length} postings are outside the browse window`)
@@ -687,84 +670,33 @@ export function logSummary(companyName: string, collected: number, upserted: num
 
 // ─── Job Lifecycle Cleanup ───────────────────────────────────────────────────
 
-/**
- * Deactivate jobs outside the shared public eligibility window.
- * Scheduled orchestration calls this once per run group.
+/** Delete expired postings, including inactive rows. Preserve source identities.
+ * Quarantine records with missing or unverified dates instead of treating discovery as publication.
  */
-export async function cleanupOldJobs(retentionDays = 14): Promise<number> {
-    const cutoffDate = new Date()
-    cutoffDate.setUTCDate(cutoffDate.getUTCDate() - (retentionDays - 1))
-    const cutoff = cutoffDate.toISOString().split('T')[0]
-    const today = new Date().toISOString().split('T')[0]
-    const ineligible = `posted_date.lt.${cutoff},posted_date.gt.${today},posted_date.is.null,end_date.lt.${today}`
-
-    // Keep each write below the database statement deadline. The identity
-    // table retains first-seen dates when old content is eventually purged.
-    let deactivated = 0
-    while (true) {
-        const { data, error: selectError } = await supabase
-            .from('jobs').select('id').eq('is_active', true)
-            .or(ineligible).order('id').limit(10)
-        if (selectError) throw new Error(`Could not list old jobs: ${selectError.message}`)
-        if (!data?.length) break
-
-        const { error, count } = await supabase
-            .from('jobs')
-            .update({ is_active: false }, { count: 'exact' })
-            .in('id', data.map(job => job.id))
-            .eq('is_active', true).or(ineligible)
-        if (error) throw new Error(`Could not deactivate old jobs: ${error.message}`)
-        if (!count) throw new Error('Could not deactivate old jobs: selected rows were not updated')
-        deactivated += count
-    }
-    if (deactivated > 0) {
-        console.log(`🧹 Deactivated ${deactivated} jobs outside the ${retentionDays}-day eligibility window`)
-    }
-    return deactivated
-}
-
-/**
- * Permanently delete jobs that have been inactive for a long time.
- * Prevents indefinite storage growth from soft-deleted rows.
- */
-export async function purgeInactiveJobs(retentionDays = 180): Promise<number> {
-    const cutoffDate = new Date()
-    cutoffDate.setUTCDate(cutoffDate.getUTCDate() - retentionDays)
-    const cutoff = cutoffDate.toISOString()
-
-    // During an additive rollout, scheduled workers may deploy before the
-    // database migration is applied. Keep maintenance running with the old
-    // criterion until inactive_since_at exists, and make the gap visible.
-    let retentionColumn: 'inactive_since_at' | 'updated_at' = 'inactive_since_at'
-    const { error: columnError } = await supabase.from('jobs').select('inactive_since_at').limit(1)
-    if (columnError) {
-        if (columnError.code !== '42703' && columnError.code !== 'PGRST204') {
-            throw new Error(`Could not check inactive retention schema: ${columnError.message}`)
+export async function cleanupOldJobs(): Promise<number> {
+    const { first, today } = postingWindow()
+    const invalid = `posted_date.gt.${today},posted_date.is.null,date_provenance.neq.source,date_provenance.is.null,end_date.lt.${today}`
+    let deleted = 0
+    for (const expired of [true, false]) {
+        while (true) {
+            const read = supabase.from('jobs').select('id')
+            const { data, error } = await (expired ? read.lt('posted_date', first)
+                : read.eq('is_active', true).or(invalid)).order('id').limit(25)
+            if (error) throw new Error(`Could not list jobs for maintenance: ${error.message}`)
+            if (!data?.length) break
+            const ids = data.map(row => row.id)
+            // Recheck the predicate in the write in case another worker refreshed the row.
+            const result = expired
+                ? await supabase.from('jobs').delete({ count: 'exact' }).in('id', ids).lt('posted_date', first)
+                : await supabase.from('jobs').update({ is_active: false }, { count: 'exact' })
+                    .in('id', ids).eq('is_active', true).or(invalid)
+            if (result.error) throw new Error(`Job maintenance failed: ${result.error.message}`)
+            if (!result.count) throw new Error('No maintenance progress. Check concurrent writes or permissions.')
+            if (expired) deleted += result.count
         }
-        retentionColumn = 'updated_at'
-        console.warn('Inactive retention migration is pending; using updated_at until it is applied')
     }
-
-    let purged = 0
-    while (true) {
-        const { data, error: selectError } = await supabase
-            .from('jobs').select('id').eq('is_active', false)
-            .lt(retentionColumn, cutoff).order('id').limit(10)
-        if (selectError) throw new Error(`Could not list inactive jobs: ${selectError.message}`)
-        if (!data?.length) break
-
-        const { error, count } = await supabase
-            .from('jobs').delete({ count: 'exact' })
-            .in('id', data.map(job => job.id))
-            .eq('is_active', false).lt(retentionColumn, cutoff)
-        if (error) throw new Error(`Could not purge inactive jobs: ${error.message}`)
-        if (!count) throw new Error('Could not purge inactive jobs: selected rows were not deleted')
-        purged += count
-    }
-    if (purged > 0) {
-        console.log(`🗑️ Purged ${purged} inactive jobs older than ${retentionDays} days`)
-    }
-    return purged
+    console.log(`Removed ${deleted} postings before ${first} UTC`)
+    return deleted
 }
 
 /**
@@ -785,7 +717,7 @@ export async function withScraperRun(companyName: string, fn: () => Promise<void
     const startedAt = new Date()
     let finished = false
     try {
-        if (!managed) await cleanupOldJobs(14)
+        if (!managed) await cleanupOldJobs()
         await fn()
         const sourceFailures = getSourceFailures()
         if (!managed) {

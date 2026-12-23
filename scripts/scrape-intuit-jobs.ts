@@ -1,11 +1,12 @@
+import { parseJobPosting } from '../lib/modules/ingestion/adapters/job-posting'
+import { currentPosting } from '../lib/modules/ingestion/window'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 /**
  * Intuit Jobs Scraper
  *
  * Scrapes job listings from jobs.intuit.com.
  * List page: client-side pagination (click "Next"), 18 jobs per page.
- * Detail page: has description, category, location, job ID — but NO posted date.
- * Uses "first-seen date" pattern: new jobs get today's date, preserved on re-runs.
+ * Read the publication date from JobPosting JSON-LD.
  *
  * Sort by "Date Posted" is selected via dropdown to get most recent jobs first.
  *
@@ -31,6 +32,7 @@ const CONFIG = {
 type ListJob = { url: string; title: string; location: string }
 
 type DetailData = {
+    postedDate: string
     title: string
     location: string
     category: string
@@ -46,13 +48,15 @@ async function fetchIntuitDetail(context: BrowserContext, jobUrl: string): Promi
         await navigateSource(page, jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 })
         await sleep(randomDelay(2000, 4000))
 
-        return await page.evaluate(() => {
+        const posting = parseJobPosting(await page.content())
+        if (!posting?.postedDate || !currentPosting(posting.postedDate)) return null
+        const detail = await page.evaluate(() => {
             const body = document.body.innerText || ''
             const titleEl = document.querySelector('h1')
             const title = titleEl?.textContent?.trim() || ''
 
             const catMatch = body.match(/Category\s*([^\n]+)/i)
-            const locMatch = body.match(/Location\s*([^\n]+)/i)
+            const locMatch = body.match(/^Location\s+([^\n]+)/im)
             const idMatch = body.match(/Job ID\s*(\d+)/i)
 
             // Find description — everything between "Apply Now" block and "Qualifications" or end
@@ -90,6 +94,8 @@ async function fetchIntuitDetail(context: BrowserContext, jobUrl: string): Promi
                 preferred,
             }
         })
+        if (detail.title.trim().toLowerCase() !== posting.title.toLowerCase()) return null
+        return { ...detail, postedDate: posting.postedDate, location: detail.location || posting.location }
     } catch {
         return null
     } finally {
@@ -115,7 +121,7 @@ async function collectJobLinksFromPage(page: Page): Promise<ListJob[]> {
 
 async function scrapeIntuitJobs() {
     console.log(`🚀 Intuit Jobs Scraper`)
-    console.log(`📅 Using first-seen date (no posting dates available)`)
+    console.log(`📅 Checking JSON-LD publication dates`)
     console.log(`📄 Scraping ${CONFIG.maxPages} pages sorted by Date Posted\n`)
 
     const company = await getCompany(CONFIG.companyName)
@@ -194,7 +200,7 @@ async function scrapeIntuitJobs() {
         }
 
         // Phase 2: Fetch detail pages
-        const today = new Date().toISOString().split('T')[0]
+
         const collectedJobs: DbJob[] = []
 
         for (let i = 0; i < allJobLinks.length; i += CONFIG.detailConcurrency) {
@@ -207,6 +213,7 @@ async function scrapeIntuitJobs() {
 
             for (let k = 0; k < batch.length; k++) {
                 const d = details[k]
+                if (!d) continue
                 const listJob = batch[k]
                 const title = d?.title || listJob.title
                 const location = d?.location || listJob.location || ''
@@ -220,7 +227,7 @@ async function scrapeIntuitJobs() {
                     location_type: determineLocationType(location),
                     department: normalizeDepartment(d?.category || 'General', title),
                     employment_type: determineEmploymentType(title),
-                    posted_date: today,
+                    posted_date: d.postedDate,
                     description: d?.description || '',
                     summary: `${title} at Intuit - ${location}`.slice(0, 250),
                     required_qualifications: d?.required || [],
@@ -247,8 +254,8 @@ async function scrapeIntuitJobs() {
         const dedupedJobs = Array.from(uniqueJobs.values())
         console.log(`\n📊 Total jobs collected: ${collectedJobs.length} (${dedupedJobs.length} unique)`)
 
-        console.log(`\n🗄️  Upserting ${dedupedJobs.length} jobs (preserving first-seen dates)...`)
-        const upsertedCount = await upsertJobsBatch(dedupedJobs, 50, true)
+        console.log(`\n🗄️  Upserting ${dedupedJobs.length} jobs...`)
+        const upsertedCount = await upsertJobsBatch(dedupedJobs)
         const dbCount = await getCompanyJobCount(company.id)
         logSummary(CONFIG.companyName, collectedJobs.length, upsertedCount, dbCount, careerUrl)
 

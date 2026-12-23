@@ -1,3 +1,4 @@
+import { currentPosting } from './window'
 import { createHash } from 'crypto'
 import type { Json } from '../../supabase'
 
@@ -142,10 +143,7 @@ export function prepareJobForAiUpsert(
         is_active: true,
     }
 
-    const today = new Date().toISOString().slice(0, 10)
-    const cutoff = new Date(Date.now() - 13 * 86400000).toISOString().slice(0, 10)
-    prepared.is_active = Boolean(prepared.posted_date && prepared.posted_date >= cutoff &&
-        prepared.posted_date <= today && (!prepared.end_date || prepared.end_date >= today))
+    prepared.is_active = currentPosting(prepared.posted_date, prepared.end_date)
 
     const rawPayload = createRawJobPayload(prepared)
     const nextHash = createSourceContentHash(rawPayload)

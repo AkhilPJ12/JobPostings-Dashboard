@@ -72,7 +72,7 @@ async function scrapeAnthropicJobs() {
             locationSkipped++; continue
         }
 
-        const contentText = cleanHtml(j.content || '')
+        const contentText = cleanHtml(cleanHtml(j.content || ''))
         const quals = parseDescriptionQualifications(contentText)
         const department = j.departments?.[0]?.name || 'General'
         const fullText = [j.title, fullLocation, contentText].join('\n')

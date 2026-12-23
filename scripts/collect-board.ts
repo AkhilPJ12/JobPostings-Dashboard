@@ -1,3 +1,4 @@
+import { parseJobPosting } from '../lib/modules/ingestion/adapters/job-posting'
 import { z } from 'zod'
 import { boards, boardUrl, type BoardName } from '../lib/modules/ingestion/boards'
 import { routeRole } from '../lib/modules/ingestion/domains'
@@ -89,7 +90,9 @@ const oracle = z.object({
     .nonempty(),
 })
 const oracleInfo = z.object({
-  items: z.array(z.object({ Id: id, ExternalDescriptionStr: text, Category: text.nullish() })).nonempty(),
+  items: z.array(z.object({ Id: id, ExternalDescriptionStr: text,
+    ExternalResponsibilitiesStr: z.string().nullish(), ExternalQualificationsStr: z.string().nullish(),
+    ExternalPostedEndDate: text.nullish(), Category: text.nullish() })).nonempty(),
 })
 
 function usOffice(location: string) {
@@ -136,7 +139,8 @@ export async function collectBoard(
     dept?: string | null,
     end?: string | null,
   ) {
-    const day = date ? date.slice(0, 10) : today
+    if (!date) return
+    const day = date.slice(0, 10)
     if (!/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)))
       throw new Error('Invalid source date')
     if (day < minimum || day > today || (end && end.slice(0, 10) < today)) return
@@ -155,7 +159,7 @@ export async function collectBoard(
       department: dept || '',
       posted_date: day,
       end_date: end?.slice(0, 10) || null,
-      sourceDateProvenance: date ? 'source' : 'first_seen',
+      sourceDateProvenance: 'source',
       structuredSourceFields: { department: dept ? truncateField(dept) : null },
       description: content,
       job_url: url,
@@ -181,7 +185,7 @@ export async function collectBoard(
       add(
         j.id,
         j.title,
-        locations.join('; ') || j.location.name,
+        j.location.name || locations.join('; '),
         j.content || '',
         j.absolute_url,
         j.first_published,
@@ -199,17 +203,22 @@ export async function collectBoard(
   } else if (kind === 'lever') {
     const rows = z.array(lever).parse(await read('https://api.lever.co/v0/postings/' + tenant + '?mode=json'))
     fetched = rows.length
-    for (const j of rows)
-      if (j.country === 'US')
-        add(
-          j.id,
-          j.text,
-          j.categories.location,
-          [j.descriptionPlain, ...j.lists.flatMap((l) => [l.text, l.content])].join('\n'),
-          j.hostedUrl,
-          null,
-          j.categories.team,
-        )
+    for (const j of rows) {
+      if (j.country !== 'US' || !routeRole(j.text, j.categories.team, j.descriptionPlain)) continue
+      if (sample && details >= 3) break
+      if (j.hostedUrl !== home + '/' + j.id) throw new Error('Unexpected Lever detail link')
+      const response = await request(j.hostedUrl)
+      details++
+      if (!response.ok) throw new Error(name + ' detail HTTP ' + response.status)
+      const posting = parseJobPosting(await response.text())
+      if (!posting?.postedDate || posting.title !== j.text) {
+        noteSourceFailure('Missing or mismatched Lever publication evidence')
+        continue
+      }
+      add(j.id, j.text, j.categories.location,
+        posting.descriptionHtml || [j.descriptionPlain, ...j.lists.flatMap((l) => [l.text, l.content])]
+          .join('\n'), j.hostedUrl, posting.postedDate, j.categories.team)
+    }
   } else {
     const root =
       'https://' +
@@ -255,11 +264,12 @@ export async function collectBoard(
             j.Id,
             j.Title,
             j.PrimaryLocation,
-            info.ExternalDescriptionStr,
+            [info.ExternalDescriptionStr, info.ExternalResponsibilitiesStr, info.ExternalQualificationsStr]
+              .filter(Boolean).join('\n'),
             home + '/job/' + j.Id,
             j.PostedDate,
             info.Category,
-            j.PostingEndDate,
+            j.PostingEndDate || info.ExternalPostedEndDate,
           )
         }
         if (page.length && seen.size === before) throw new Error('Repeated listing page')
