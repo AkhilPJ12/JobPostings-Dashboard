@@ -5,7 +5,7 @@ type Rule = [Category, RegExp, string]
 const rules: Rule[] = [
   [
     'Product Management',
-    /\b(product (manager|owner|lead|director|management)|director (of )?product|head of product)\b/i,
+    /\b(product (operations manager|strategy|manager|owner|lead|director|management)|director (of )?product|head of product)\b/i,
     'Product Strategy',
   ],
   [
@@ -15,32 +15,32 @@ const rules: Rule[] = [
   ],
   [
     'IT & Business Systems',
-    /\b(erp|sap|oracle (scm|hcm|financials)|servicenow|salesforce (developer|admin\w*)|business systems?|enterprise applications?|wms|digital tools engineer|endpoint systems?|operational technology|ot technician|it (operations|support|specialist|analyst|manager|engineer)|help desk|desktop support|system[s]? admin\w*)\b/i,
+    /\b(technology support|workday integrations?|finance systems integration|it general controls|erp|sap|oracle (cloud|scm|hcm|financials)|servicenow|salesforce (developer|admin\w*)|business systems?|enterprise applications?|wms|digital tools engineer|endpoint systems?|operational technology|ot technician|it (operations|support|specialist|analyst|manager|engineer)|help desk|desktop support|system[s]? admin\w*)\b/i,
     'Enterprise Applications',
   ],
   [
     'Cybersecurity',
-    /\b(cyber\w*|devsecops|security systems engineer|information security|application security|security (engineer\w*|architect|analyst|operations)|infosec|penetration test\w*|identity and access)\b/i,
+    /\b(technology risk and controls|security grc|cyber\w*|devsecops|security systems engineer|information security|application security|security (engineer\w*|architect|analyst|operations)|infosec|penetration test\w*|identity and access)\b/i,
     'Security Engineering',
   ],
   [
     'Quality Engineering',
-    /\b(sdet|qa engineer|quality assurance engineer|test automation|software (test|quality)|test engineer|validation engineer|verification engineer)\b/i,
+    /\b(quality engineering|sdet|qa engineer|quality assurance engineer|test automation|software (test|quality)|test engineer|validation engineer|verification engineer)\b/i,
     'Quality Assurance',
   ],
   [
     'Hardware & Embedded',
-    /\b(hardware|avionics|signal processing engineer|dsp engineer|antenna engineer|chip design|firmware|asic|fpga|embedded systems?|embedded software|embedded engineer|silicon|rfic|mmic|pcba?|gnc engineer|microelectronics|circuit design|ic engineer|robotics|electrical engineer\w*|rtl design)\b/i,
+    /\b(hardware|avionics|signal processing engineer|dsp engineer|antenna engineer|chip (?:packaging|design)|firmware|asic|fpga|embedded systems?|embedded software|embedded engineer|silicon|rfic|mmic|pcba?|gnc engineer|microelectronics|circuit design|ic engineer|robotics|electrical engineer\w*|rtl design)\b/i,
     'Hardware Design',
   ],
   [
     'AI & Machine Learning',
-    /\b(machine learning|artificial intelligence|genai|generative ai|mlops|computer vision|nlp|deep learning|(?:ai|ml) (?:research\w*|scientist|engineer\w*|developer)|research engineer)\b/i,
+    /\b(applied ai|ai\/ml|machine learning|artificial intelligence|genai|generative ai|mlops|computer vision|nlp|deep learning|(?:ai|ml) (?:research\w*|scientist|engineer\w*|developer)|research engineer)\b/i,
     'ML Engineering',
   ],
   [
     'Data & Analytics',
-    /\b(full[ -]?stack analyst|data (?:platform|analytic\w*|analyst|scien\w*|engineering|engineer|architect|warehouse|governance)|database|business intelligence|analytics engineer|bi developer)\b/i,
+    /\b(business analytics|quant analytics|full[ -]?stack analyst|data (?:platform|analytic\w*|analyst|scien\w*|engineering|engineer|architect|warehouse|governance)|database|business intelligence|analytics engineer|bi developer)\b/i,
     'Data Analytics',
   ],
   [
@@ -50,7 +50,7 @@ const rules: Rule[] = [
   ],
   [
     'Software Engineering',
-    /\b(software|founding engineer|web design engineer|c\+\+ engineer|algorithm engineer|developer|programmer|back[ -]?end|front[ -]?end|full[ -]?stack|mobile engineer|ios engineer|android engineer|swe|web engineer|application developer)\b/i,
+    /\b(software|hypervisor engineer|founding engineer|web design engineer|c\+\+ engineer|algorithm engineer|developer|programmer|back[ -]?end|front[ -]?end|full[ -]?stack|mobile engineer|ios engineer|android engineer|swe|web engineer|application developer)\b/i,
     'Software Development',
   ],
   [
@@ -89,7 +89,7 @@ const tags: [RegExp, string][] = [
   [/\bux research/i, 'UX Research'],
 ]
 const exclude =
-  /\b(human resources business partner|financial reporting|assembly technician|production technician|propulsion technician|integration technician|prefabrication technician|maintenance technician|counsel|attorney|lawyer|paralegal|nurse|physician|pharmacist|patient care|medical cod\w*|medical assistant|clinical (?:specialist|therapist)|accountant|accounting|recruiter|talent acquisition|account executive|sales (representative|manager)|warehouse (associate|worker|operator)|picker|packer|truck driver|delivery driver|material handler|equipment operator|physical security|security guard)\b/i
+  /\b(hr business advisor|human resources business partner|financial reporting|assembly technician|production technician|propulsion technician|integration technician|prefabrication technician|maintenance technician|counsel|attorney|lawyer|paralegal|nurse|physician|pharmacist|patient care|medical cod\w*|medical assistant|clinical (?:specialist|therapist)|accountant|accounting|recruiter|talent acquisition|account executive|sales (representative|manager)|warehouse (associate|worker|operator)|picker|packer|truck driver|delivery driver|material handler|equipment operator|physical security|security guard)\b/i
 export function routeRole(title: string, department = '', description = '') {
   const role = title.replace(/\s+/g, ' ').trim()
   if (!role || exclude.test(role)) return null
@@ -101,10 +101,13 @@ export function routeRole(title: string, department = '', description = '') {
   const science =
     /\b(applied|research) scientist\b/i.test(role) &&
     /machine learning|neural networks|large language models|computer vision/i.test(description)
+  const engineeringManager = /engineering manager/i.test(primary) &&
+    /software engineering|software engineers|software development/i.test(description)
   const rule =
     match(primary) ??
     (science ? match('machine learning') : undefined) ??
     match(role) ??
+    (engineeringManager ? match('software') : undefined) ??
     (/^(?:associate )?(?:account engineer|compliance analyst)$/i.test(primary)
       ? match(department)
       : undefined) ??

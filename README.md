@@ -70,7 +70,7 @@ The non-publishing Ollama smoke command consumes one or two calls from the same 
 ## Data rules
 
 - The public browse window is the last 14 calendar days. Future dates and expired postings are excluded.
-- Date provenance distinguishes source posting dates, first-seen dates, and unverified legacy dates. First-seen identities remain after content has been inactive for 180 days and its full row is purged. An ATS update timestamp is never treated as a first publication date.
+- Date provenance distinguishes source posting dates, first-seen dates, and unverified legacy dates. The scheduled maintenance step deletes all postings before the current UTC date minus 13 days, including inactive rows. Minimal source identities remain. Undated results are skipped and existing unverified rows are hidden until corrected or expired. An ATS update timestamp is never treated as a first publication date.
 - Unknown pay, sponsorship, clearance, work arrangement, or employment type appears as “Unknown.” AI facts require source excerpts; source descriptions and titles remain unchanged.
 - Scraper guesses from legacy helper functions are discarded at the normalization boundary and are absent from the AI input. Only explicitly mapped company fields are stored as structured source facts; Ollama classifies every other factual field, including pay, sponsorship, and clearance. Scraper-written template summaries are discarded; a dedicated company summary needs explicit structured provenance. The public view lets structured source facts override AI and hides unproven historical categories and summaries.
 - The dashboard queries one 20-job page by default, with a maximum of 100, and uses URL parameters for search and filters. The Status tab loads operational aggregates on demand.

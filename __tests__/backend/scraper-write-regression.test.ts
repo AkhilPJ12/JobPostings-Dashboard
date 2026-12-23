@@ -77,3 +77,14 @@ it('keeps domain tags in the hashed source payload and discards out-of-domain wo
   expect(await upsertJobsBatch(input.slice(1))).toBe(0)
   expect(upsert).toHaveBeenCalledTimes(1)
 })
+
+it('never publishes first-seen, expired or future records', async () => {
+  expect(await upsertJobsBatch(rows, 10, true)).toBe(0)
+  expect(await upsertJobsBatch([
+    { ...rows[0], sourceDateProvenance: 'first_seen' },
+    { ...rows[1], posted_date: '2001-01-01' },
+    { ...rows[2], posted_date: '2099-01-01' },
+    { ...rows[3], end_date: '2001-01-01' },
+  ])).toBe(0)
+  expect(upsert).not.toHaveBeenCalled()
+})

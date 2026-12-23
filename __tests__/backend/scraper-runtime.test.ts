@@ -6,6 +6,7 @@ const mockFetch = jest.fn()
 const mockLaunch = jest.fn().mockRejectedValue(new Error('Browser unavailable'))
 let mockRun: () => Promise<void>
 const mockCompany = { id: 17, name: 'Test', careers_url: 'https://amazon.jobs/en/search?cities=Austin' }
+jest.mock('@/lib/modules/ingestion/browser', () => ({ navigateSource: async () => {} }))
 jest.mock('playwright', () => ({ chromium: { launch: mockLaunch } }))
 jest.mock('@/lib/modules/ingestion/http', () => ({ fetchSource: mockFetch }))
 jest.mock('@/scripts/scraper-utils', () => ({
@@ -186,4 +187,35 @@ it('publishes only source-backed conditions and qualification groups', () => {
     unspecifiedQualifications: [],
   })
   expect(accepted.relocation).toBeUndefined()
+})
+
+it('checks Meta detail dates across pages and ignores outdated listings and off-site links', async () => {
+  jest.isolateModules(() => require('../../scripts/scrape-meta-jobs'))
+  const cards = [
+    [{ title, url: 'https://www.metacareers.com/profile/job_details/123' },
+     { title, url: 'https://example.org/profile/job_details/123' }],
+    [{ title, url: 'https://www.metacareers.com/profile/job_details/456' }],
+  ]
+  let index = 0
+  const page = {
+    locator: () => ({
+      first: () => ({ waitFor: async () => {} }),
+      evaluateAll: async () => cards[index],
+      innerText: async () => 'Page ' + (index + 1) + ' of 2',
+    }),
+    getByLabel: () => ({ click: async () => { index++ } }),
+    waitForFunction: async () => {},
+  }
+  mockLaunch.mockResolvedValueOnce({ newPage: async () => page, close: async () => {} })
+  for (const datePosted of ['2000-01-01', today]) {
+    const job = { '@type': 'JobPosting', title, datePosted, description,
+      jobLocation: { address: { addressLocality: 'Austin', addressCountry: 'US' } } }
+    mockFetch.mockResolvedValueOnce({ok: true, text: async () =>
+      `<script type="application/ld+json">${JSON.stringify(job)}</script>`})
+  }
+  await mockRun()
+  expect(mockFetch).toHaveBeenCalledTimes(2)
+  expect(mockWrite.mock.calls.flatMap(([jobs]) => jobs)).toEqual([
+    expect.objectContaining({ external_job_id: 'meta_456', posted_date: today }),
+  ])
 })
