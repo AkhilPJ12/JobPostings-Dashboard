@@ -15,12 +15,12 @@ const rules: Rule[] = [
   ],
   [
     'IT & Business Systems',
-    /\b(technology support|workday integrations?|finance systems integration|it general controls|erp|sap|oracle (cloud|scm|hcm|financials)|servicenow|salesforce (developer|admin\w*)|business systems?|enterprise applications?|wms|digital tools engineer|endpoint systems?|operational technology|ot technician|it (operations|support|specialist|analyst|manager|engineer)|help desk|desktop support|system[s]? admin\w*)\b/i,
+    /\b(technical systems support|it lab tech|technology support|workday integrations?|finance systems integration|it general controls|erp|sap|oracle (cloud|scm|hcm|financials)|servicenow|salesforce (developer|admin\w*)|business systems?|enterprise applications?|wms|digital tools engineer|endpoint systems?|operational technology|ot technician|it (operations|support|specialist|analyst|manager|engineer)|help desk|desktop support|system[s]? admin\w*)\b/i,
     'Enterprise Applications',
   ],
   [
     'Cybersecurity',
-    /\b(technology risk and controls|security grc|cyber\w*|devsecops|security systems engineer|information security|application security|security (engineer\w*|architect|analyst|operations)|infosec|penetration test\w*|identity and access)\b/i,
+    /\b(ai security|technology risk and controls|security grc|cyber\w*|devsecops|security systems engineer|information security|application security|security (engineer\w*|architect|analyst|operations)|infosec|penetration test\w*|identity and access)\b/i,
     'Security Engineering',
   ],
   [
@@ -50,12 +50,12 @@ const rules: Rule[] = [
   ],
   [
     'Software Engineering',
-    /\b(software|hypervisor engineer|founding engineer|web design engineer|c\+\+ engineer|algorithm engineer|developer|programmer|back[ -]?end|front[ -]?end|full[ -]?stack|mobile engineer|ios engineer|android engineer|swe|web engineer|application developer)\b/i,
+    /\b(system[s]? development engineer|application architect|software|hypervisor engineer|founding engineer|web design engineer|c\+\+ engineer|algorithm engineer|developer|programmer|back[ -]?end|front[ -]?end|full[ -]?stack|mobile engineer|ios engineer|android engineer|swe|web engineer|application developer)\b/i,
     'Software Development',
   ],
   [
     'Cloud & Infrastructure',
-    /\b(sre|incident management engineer|devops|kubernetes|siteops|site reliability|infrastructure engineer\w*|platform engineer\w*|network deployment technician|infra[ -]delivery install technician|network (?:admin\w*|engineer\w*|architect)|cloud (?:engineer\w*|architect|operations)|data cent(?:er|re) technician)\b/i,
+    /\b(network development engineer|sre|incident management engineer|devops|kubernetes|siteops|site reliability|infrastructure engineer\w*|platform engineer\w*|network deployment technician|infra[ -]delivery install technician|network (?:admin\w*|engineer\w*|architect)|cloud (?:engineer\w*|architect|operations)|data cent(?:er|re) technician)\b/i,
     'Cloud Engineering',
   ],
   [
@@ -101,12 +101,15 @@ export function routeRole(title: string, department = '', description = '') {
   const science =
     /\b(applied|research) scientist\b/i.test(role) &&
     /machine learning|neural networks|large language models|computer vision/i.test(description)
+  const technicalProgram = /technical program manager/i.test(primary) &&
+    /software|cloud|aws|engineering|data platform|infrastructure|machine learning/i.test(role + ' ' + description)
   const engineeringManager = /engineering manager/i.test(primary) &&
     /software engineering|software engineers|software development/i.test(description)
   const rule =
     match(primary) ??
     (science ? match('machine learning') : undefined) ??
     match(role) ??
+    (technicalProgram ? match('product management') : undefined) ??
     (engineeringManager ? match('software') : undefined) ??
     (/^(?:associate )?(?:account engineer|compliance analyst)$/i.test(primary)
       ? match(department)
