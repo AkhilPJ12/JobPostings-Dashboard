@@ -104,3 +104,44 @@ it('requires machine learning evidence for broad science roles', () => {
   expect(routeRole('Applied Scientist', '', 'Design neural networks')?.category).toBe('AI & Machine Learning')
   expect(routeRole('Applied Scientist', '', 'Synthesize organic compounds')).toBeNull()
 })
+
+it.each([
+  'Human Resources Business Partner (Supply Chain)',
+  'Prefabrication Technician (Starship Launch Hardware)',
+  'Senior Analyst, Financial Reporting',
+  'Acoustics Engineer',
+  'Propulsion Technician',
+  'Integration Technician (Dragon Operations)',
+])('does not promote incidental keywords on %s', title => {
+  expect(routeRole(title, 'Engineering', 'You will support and build software, hardware and systems.')).toBeNull()
+})
+it.each([
+  ['Senior C++ Engineer, High-Performance Systems', 'Software Engineering'],
+  ['Senior Kubernetes Engineer', 'Cloud & Infrastructure'],
+  ['Senior DevSecOps Engineer', 'Cybersecurity'],
+  ['Avionics Engineer', 'Hardware & Embedded'],
+  ['SiteOps Technician', 'Cloud & Infrastructure'],
+  ['Material Flow Engineer', 'Supply Chain'],
+])('retains explicit specialty for %s', (title, category) => {
+  expect(routeRole(title)?.category).toBe(category)
+})
+it.each([
+  ['Sr. High-Speed Electro-Optical IC Engineer (RFIC Engineering)', 'Hardware & Embedded'],
+  ['Full Stack Analyst, Marketing', 'Data & Analytics'],
+  ['GNC Engineer', 'Hardware & Embedded'],
+  ['Carrier Relations Engineer', 'Supply Chain'],
+  ['BOM Analyst', 'Supply Chain'],
+  ['Senior Supplier Quality Engineer', 'Supply Chain'],
+  ['Digital Tools Engineer, Manufacturing (WMS)', 'IT & Business Systems'],
+  ['OT Technician (Operational Technology)', 'IT & Business Systems'],
+  ['Founding Engineer (Staff level), Stealth AI Product', 'Software Engineering'],
+])('keeps relevant domain titles after reviewing live exclusions for %s', (title, category) => {
+  expect(routeRole(title)?.category).toBe(category)
+})
+
+it('uses the department for ambiguous client engineering and compliance roles', () => {
+  expect(routeRole('Compliance Analyst', 'Information Security')?.category).toBe('Cybersecurity')
+  expect(routeRole('Compliance Analyst', 'Legal')).toBeNull()
+  expect(routeRole('Account Engineer', 'Solution Engineering')?.category).toBe('Solutions Engineering')
+  expect(routeRole('Full Stack Analyst, Marketing')?.tags).not.toContain('Full-stack')
+})

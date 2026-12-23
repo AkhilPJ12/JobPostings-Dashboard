@@ -116,11 +116,12 @@ export async function collectBoard(
   let fetched = 0,
     details = 0
   async function read(url: string, body?: object) {
+    const headers = { Accept: 'application/json', 'Accept-Language': 'en-US' }
     const response = await request(
       url,
       body
-        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-        : {},
+        ? { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : { headers },
     )
     if (!response.ok) throw new Error(name + ' HTTP ' + response.status)
     return response.json()
