@@ -1,0 +1,136 @@
+import vocabulary from '../../../docs/job-fields/taxonomy.json'
+
+type Category = keyof typeof vocabulary
+type Rule = [Category, RegExp, string]
+const rules: Rule[] = [
+  [
+    'Product Management',
+    /\b(product (manager|owner|lead|director|management)|director (of )?product|head of product)\b/i,
+    'Product Strategy',
+  ],
+  [
+    'Design & UX',
+    /\b(ux|ui designer|user experience|product design(er)?|interaction design)\b/i,
+    'Product Design',
+  ],
+  [
+    'IT & Business Systems',
+    /\b(erp|sap|oracle (scm|hcm|financials)|servicenow|salesforce (developer|admin\w*)|business systems?|it (support|specialist|analyst|manager|engineer)|help desk|desktop support|system[s]? admin\w*)\b/i,
+    'Enterprise Applications',
+  ],
+  [
+    'Cybersecurity',
+    /\b(cyber\w*|information security|application security|security (engineer\w*|architect|analyst|operations)|infosec|penetration test\w*|identity and access)\b/i,
+    'Security Engineering',
+  ],
+  [
+    'Quality Engineering',
+    /\b(sdet|qa engineer|quality assurance engineer|test automation|software (test|quality)|test engineer|validation engineer|verification engineer)\b/i,
+    'Quality Assurance',
+  ],
+  [
+    'Hardware & Embedded',
+    /\b(hardware|chip design|firmware|asic|fpga|embedded|silicon|robotics|electrical engineer\w*|rtl design)\b/i,
+    'Hardware Design',
+  ],
+  [
+    'AI & Machine Learning',
+    /\b(machine learning|artificial intelligence|genai|generative ai|mlops|computer vision|nlp|deep learning|(?:ai|ml) (?:research\w*|scientist|engineer\w*|developer)|research engineer)\b/i,
+    'ML Engineering',
+  ],
+  [
+    'Data & Analytics',
+    /\b(data (?:platform|analytic\w*|analyst|scien\w*|engineering|engineer|architect|warehouse|governance)|database|business intelligence|analytics engineer|bi developer)\b/i,
+    'Data Analytics',
+  ],
+  [
+    'Solutions Engineering',
+    /\b(solutions? (?:architect\w*|engineer\w*)|technical support engineer|customer engineer|forward deployed engineer|sales engineer|developer relations)\b/i,
+    'Solutions Architecture',
+  ],
+  [
+    'Software Engineering',
+    /\b(software|developer|programmer|back[ -]?end|front[ -]?end|full[ -]?stack|mobile engineer|ios engineer|android engineer|swe|web engineer|application developer)\b/i,
+    'Software Development',
+  ],
+  [
+    'Cloud & Infrastructure',
+    /\b(sre|devops|site reliability|infrastructure engineer\w*|platform engineer\w*|network deployment technician|infra[ -]delivery install technician|network (?:admin\w*|engineer\w*|architect)|cloud (?:engineer\w*|architect|operations)|data cent(?:er|re) technician)\b/i,
+    'Cloud Engineering',
+  ],
+  [
+    'Supply Chain',
+    /\b(supply chain|logistics|procurement|(?:demand|materials?|inventory|supply|production|transportation) plann\w*|sourcing|buyer|inventory (analyst|manager)|s&op)\b/i,
+    'Supply Chain Operations',
+  ],
+]
+const tags: [RegExp, string][] = [
+  [/full[ -]?stack/i, 'Full-stack'],
+  [/front[ -]?end/i, 'Front-end'],
+  [/back[ -]?end/i, 'Back-end'],
+  [/\b(mobile|android|ios)\b/i, 'Mobile'],
+  [/\b(genai|generative ai|llms?)\b/i, 'GenAI'],
+  [/computer vision/i, 'Computer Vision'],
+  [/\bnlp\b/i, 'NLP'],
+  [/mlops/i, 'MLOps'],
+  [/ci\/cd/i, 'CI/CD'],
+  [/\b(erp|sap|oracle scm)\b/i, 'ERP'],
+  [/\b(asic|silicon|fpga)\b/i, 'Semiconductors'],
+  [/data engineer/i, 'Data Engineering'],
+  [/data scien/i, 'Data Science'],
+  [/data lake/i, 'Data Platforms'],
+  [/demand plann/i, 'Demand Planning'],
+  [/sourc(ing|er)/i, 'Strategic Sourcing'],
+  [/procurement/i, 'Procurement'],
+  [/logistics/i, 'Logistics Planning'],
+  [/supply chain analyst/i, 'Supply Chain Analytics'],
+  [/technical product/i, 'Technical Product'],
+  [/\bai product/i, 'AI Product'],
+  [/\bux research/i, 'UX Research'],
+]
+const exclude =
+  /\b(counsel|attorney|lawyer|paralegal|nurse|physician|pharmacist|patient care|medical cod\w*|medical assistant|clinical (?:specialist|therapist)|accountant|accounting|recruiter|talent acquisition|account executive|sales (representative|manager)|warehouse (associate|worker|operator)|picker|packer|truck driver|delivery driver|material handler|equipment operator|physical security|security guard)\b/i
+export function routeRole(title: string, department = '', description = '') {
+  const role = title.replace(/\s+/g, ' ').trim()
+  if (!role || exclude.test(role)) return null
+  // Determine what the employee does before considering the product or team.
+  const responsibilities =
+    description.match(/(?:you will|responsibilities|your role)\s*:?\s*([\s\S]{1,500})/i)?.[1] ?? ''
+  const primary = role.split(/\s+(?:for|supporting)\s+|[,–—]/i)[0]
+  const match = (s: string) => rules.find(([, pattern]) => pattern.test(s))
+  const science =
+    /\b(applied|research) scientist\b/i.test(role) &&
+    /machine learning|neural networks|large language models|computer vision/i.test(description)
+  const rule =
+    match(primary) ??
+    (science ? match('machine learning') : undefined) ??
+    match(role) ??
+    (/\b(engineer|architect|analyst|consultant|scientist|technician)\b/i.test(role) &&
+    /\b(build|develop|design|implement|maintain|forecast|analyze|manage)\w*\b/i.test(responsibilities)
+      ? (match(responsibilities) ?? match(department))
+      : undefined)
+  if (!rule) return null
+  const [category, , fallback] = rule
+  const domainTags = tags.filter(([re]) => re.test(role)).map(([, tag]) => tag)
+  if (!domainTags.some((tag) => vocabulary[category].includes(tag))) domainTags.unshift(fallback)
+  return { category, tags: domainTags }
+}
+
+// Use explicit levels first. A product manager is not necessarily a people manager.
+export function roleLevel(title: string, description: string) {
+  if (/\b(intern(ship)?|co-op)\b/i.test(title)) return 'Intern'
+  if (/\b(new grad(uate)?|entry[ -]level)\b/i.test(title)) return 'New Grad / Entry'
+  if (/\b(vice president|vp|chief (?:technology|information|product) officer)\b/i.test(title))
+    return 'Executive'
+  if (/\b(director|head of)\b/i.test(title)) return 'Director / Head'
+  if (/\bmanager\b/i.test(title) && /manage (?:a |the )?team|direct reports/i.test(description))
+    return 'Manager'
+  if (/\b(staff|principal|distinguished)\b/i.test(title)) return 'Staff / Principal'
+  if (/\b(sr|senior)\b/i.test(title)) return 'Senior'
+  const years = description.match(
+    /(?:minimum (?:of )?|at least )(\d{1,2})\+? years? of (?:relevant |professional )?experience\b/i,
+  )
+  if (!years || /\bor (?:a )?(?:master|bachelor|phd|\d+\+? years?)/i.test(description)) return ''
+  const n = Number(years[1])
+  return n <= 1 ? 'New Grad / Entry' : n <= 3 ? 'Mid-level' : n <= 5 ? 'Upper Mid-level' : 'Senior'
+}

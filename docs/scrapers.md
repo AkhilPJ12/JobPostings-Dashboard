@@ -2,13 +2,15 @@
 
 The company sections below document source URLs, extraction rules, and source-specific caveats. The common architecture changed in October 2026; historical company notes may describe earlier fallback behavior. The database read layer now applies the final 14-day window and source identity rules.
 
+See [rollout status](scraper-rollout.md) for current coverage and dry-run commands.
+
 ## Shared ingestion
 
-`lib/modules/ingestion/registry.ts` lists all 26 integrations and divides them into API and browser partitions. The orchestrator in `scripts/scrape-all-jobs.ts` runs at most four API processes or one browser process per worker, claims a database lease per company, and writes one historical run event. Each child emits a `ScrapeResult` JSON marker. A clean zero-job result is successful; missing output or a source failure is not inferred from log wording. Individual scripts can still run directly and write their own run event.
+`lib/modules/ingestion/registry.ts` lists 32 scheduled integrations and divides them into API and browser partitions. The orchestrator in `scripts/scrape-all-jobs.ts` runs sources sequentially inside each batch, claims a database lease per company, and writes one historical run event. Each child emits a `ScrapeResult` JSON marker. A clean zero-job result is successful; missing output or a source failure is not inferred from log wording. Individual scripts can still run directly and write their own run event.
 
 `upsertJobsBatch` in `scripts/scraper-utils.ts` writes normalized source fields and a stable source hash. It throws on database failure. The first-seen identity table and database trigger prevent an old undated role from becoming fresh after content cleanup. `raw_job_payload` is a normalized scraper snapshot; source HTTP payloads were not stored by the legacy scripts. Missing sponsorship, clearance, work arrangement, and employment type are unknown unless stated. The SQL migration restores recoverable source fields from older AI-rewritten rows.
 
-Public source API scrapers use `fetchSource` for bounded retries, a 30-second request deadline, and a per-process request cap. Browser scripts use the shared Playwright launcher and a ten-minute process deadline. The scheduled workflow runs lifecycle maintenance once, then four partitions of each source type with at most four jobs total in parallel.
+Public source API scrapers use `fetchSource` for bounded retries, a 30-second request deadline, and a per-process request cap. Browser scripts use the shared Playwright launcher and a ten-minute process deadline. The scheduled workflow runs lifecycle maintenance once, then four partitions of each source type with at most two batches in parallel.
 
 ## Enrichment
 

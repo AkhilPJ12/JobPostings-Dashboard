@@ -99,6 +99,18 @@ module.exports = async () => {
             applyNextTransforms(libConfig),
             applyNextTransforms(liveConfig),
         ],
+        // All source files remain in the report. Enforce complete coverage for the rollout modules.
+        coverageThreshold: Object.fromEntries([
+            './lib/modules/ingestion/boards.ts',
+            './lib/modules/ingestion/domains.ts',
+            './lib/modules/ingestion/registry.ts',
+            './lib/modules/ingestion/discovery.ts',
+            './lib/modules/ingestion/adapters/job-posting.ts',
+            './scripts/collect-board.ts',
+            './scripts/scrape-board-jobs.ts',
+            './scripts/board-sample.ts',
+            './scripts/check-careers.ts',
+        ].map(file => [file, { lines: 100, branches: 100, functions: 100, statements: 100 }])),
         collectCoverageFrom: [...sharedConfig.collectCoverageFrom, 'hooks/**/*.{ts,tsx}', 'scripts/**/*.ts'],
     }
 }

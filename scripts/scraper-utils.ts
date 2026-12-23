@@ -1,3 +1,4 @@
+import { routeRole, roleLevel } from '../lib/modules/ingestion/domains'
 /**
  * Shared Scraper Utilities
  *
@@ -547,6 +548,16 @@ export async function upsertJobsBatch(
 ): Promise<number> {
     // Bound trigger work per transaction even when an adapter requests larger batches.
     if (!Number.isInteger(batchSize) || batchSize < 1) throw new Error('Invalid batch size')
+    const counters = activeScrapeCounters
+    jobs = jobs.flatMap(job => {
+        const route = routeRole(job.title, job.structuredSourceFields?.department || '', job.description)
+        if (!route) {
+            counters?.rejectedIds.add(job.external_job_id)
+            return []
+        }
+        return [{ ...job, sourceHints: { ...job.sourceHints, domain: route.category,
+            seniority: roleLevel(job.title,job.description), tags: JSON.stringify(route.tags) } }]
+    })
     batchSize = Math.min(batchSize, 10)
     let totalUpserted = 0
     let batchNum = 1
