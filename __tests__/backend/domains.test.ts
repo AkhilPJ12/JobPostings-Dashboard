@@ -145,3 +145,21 @@ it('uses the department for ambiguous client engineering and compliance roles', 
   expect(routeRole('Account Engineer', 'Solution Engineering')?.category).toBe('Solutions Engineering')
   expect(routeRole('Full Stack Analyst, Marketing')?.tags).not.toContain('Full-stack')
 })
+
+it.each([
+  ['Applied AI Architect, Healthcare & Life Sciences', 'AI & Machine Learning'],
+  ['AI/ML Lead', 'AI & Machine Learning'],
+  ['Oracle Cloud HCM Functional Lead', 'IT & Business Systems'],
+  ['Workday Integrations Engineer', 'IT & Business Systems'],
+  ['Technology Support Specialist', 'IT & Business Systems'],
+  ['Program Manager, Security GRC', 'Cybersecurity'],
+  ['Product Operations Manager, Safeguards', 'Product Management'],
+  ['HR Business Advisor - Global Technology, Data, Product', undefined],
+  ['Commercial Counsel, Applied AI', undefined],
+])('routes reviewed live title %s', (title, expected) => {
+  expect(routeRole(title)?.category).toBe(expected)
+})
+it('checks the discipline for engineering managers', () => {
+  expect(routeRole('Engineering Manager', '', 'Lead software engineers')?.category).toBe('Software Engineering')
+  expect(routeRole('Engineering Manager', '', 'Manage refinery equipment')).toBeNull()
+})

@@ -102,6 +102,7 @@ module.exports = async () => {
         // All source files remain in the report. Enforce complete coverage for the rollout modules.
         coverageThreshold: Object.fromEntries([
             './lib/modules/ingestion/boards.ts',
+            './lib/modules/ingestion/window.ts',
             './lib/modules/ingestion/domains.ts',
             './lib/modules/ingestion/registry.ts',
             './lib/modules/ingestion/discovery.ts',

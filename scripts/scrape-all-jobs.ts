@@ -5,7 +5,7 @@ import * as path from 'path'
 import { randomUUID } from 'crypto'
 import { SOURCES, partitionSources, type RegisteredSource } from '../lib/modules/ingestion/registry'
 import { classifyScrapeResult, type ScrapeResult } from '../lib/modules/ingestion/contracts'
-import { supabase, cleanupOldJobs, purgeInactiveJobs } from './scraper-utils'
+import { supabase, cleanupOldJobs } from './scraper-utils'
 
 interface CommandResult { code: number | null; output: string; timedOut: boolean }
 function runCommand(source: RegisteredSource, timeoutMs = 600000): Promise<CommandResult> {
@@ -122,8 +122,7 @@ export function selectSources(argv: string[]): { sources: RegisteredSource[]; ma
 async function main() {
   const { sources, maintenance } = selectSources(process.argv.slice(2))
   if (maintenance) {
-    await cleanupOldJobs(14)
-    await purgeInactiveJobs(180)
+    await cleanupOldJobs()
   }
   const group = process.env.GITHUB_RUN_ID || randomUUID()
   // Keep collecting independent companies even if a lease or status write fails.

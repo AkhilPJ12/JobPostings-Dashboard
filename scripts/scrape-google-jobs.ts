@@ -8,7 +8,7 @@ import { validSourceUrl } from '../lib/modules/ingestion/urls'
  * Fallback policy:
  * 1) Scrape `careers_url` first
  * 2) If posted date is unavailable in job positions, try `careers_url_1`
- * 3) If still unavailable (or no careers_url_1), scrape first 20 pages and store
+ * 3) Verify datePosted on detail pages and skip postings with no publication evidence.
  */
 
 import { chromium } from 'playwright'
@@ -129,12 +129,6 @@ function parseGoogleDetailText(fullText: string): GoogleJobDetail {
     return result
 }
 
-function looksLikeDate(text: string): string | null {
-    if (!text) return null
-    const m = text.match(/(\b\w+\s+\d{1,2},\s*\d{4}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}\/\d{2,4}\b)/i)
-    return m ? m[1] : null
-}
-
 function buildGooglePageUrl(baseUrl: string, pageNum: number): string {
     const url = new URL(baseUrl)
     const pageIndex = Math.max(0, pageNum - 1)
@@ -246,7 +240,7 @@ async function _runGoogleUrl(baseUrl: string, pages: number, requireDate: boolea
                 if (seenIds.has(j.id)) continue
                 seenIds.add(j.id)
                 newUniqueThisPage++
-                const parsed = parsePostedDate(j.dateText || looksLikeDate(j.text))
+                const parsed = parsePostedDate(j.dateText)
                 if (parsed) hasAnyPostedDate = true
                 collected.push(j)
             }
@@ -330,7 +324,7 @@ async function scrapeGoogleJobs() {
             }
         }
         if (!result.hasDate) {
-            console.log('⚠️ No list posting dates. Publishing source listings with first-seen provenance.')
+            console.log('⚠️ No list posting dates. Checking detail pages for publication dates.')
             noteSourceFailure('Google listing dates unavailable; scan ended after the first ten pages')
         }
     }
@@ -340,7 +334,7 @@ async function scrapeGoogleJobs() {
     let detailDateAttempts = 0
     for (const j of result.jobs) {
         if (!routeRole(j.title)) continue
-        let postedDate = parsePostedDate(j.dateText || looksLikeDate(j.text))
+        let postedDate = parsePostedDate(j.dateText)
 
         // If no date from list page, try fetching the detail page JSON-LD
         if (!postedDate && j.url && detailDateAttempts < 10 && Date.now() < deadline - 120000) {
@@ -349,11 +343,11 @@ async function scrapeGoogleJobs() {
             if (postedDate) detailFetched++
         }
 
-        if (postedDate && !isWithinDaysOrFuture(postedDate, CONFIG.dateWindowDays)) {
+        if (!postedDate || !isWithinDaysOrFuture(postedDate, CONFIG.dateWindowDays)) {
             continue
         }
 
-        const finalPostedDate = postedDate || new Date().toISOString().slice(0, 10)
+        const finalPostedDate = postedDate
         const job: DbJob = {
             company_id: company.id,
             external_job_id: `google_${j.id}`,
@@ -363,7 +357,7 @@ async function scrapeGoogleJobs() {
             department: normalizeDepartment('General', j.title),
             employment_type: determineEmploymentType(j.title),
             posted_date: finalPostedDate,
-            sourceDateProvenance: postedDate ? 'source' : 'first_seen',
+            sourceDateProvenance: 'source',
             description: cleanHtml(j.text),
             summary: `${j.title} at Google - ${j.location}`,
             required_qualifications: [],

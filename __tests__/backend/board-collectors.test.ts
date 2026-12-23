@@ -51,11 +51,16 @@ const ash = {
 const lever = {
   id: '1',
   text: title,
-  hostedUrl: url,
+  hostedUrl: 'https://jobs.lever.co/palantir/1',
   categories: { location: 'Austin' },
   country: 'US',
   descriptionPlain: content,
   lists: [{ text: 'Qualifications', content: 'TypeScript' }],
+}
+function leverReply(items: unknown[], date = today, description = '') {
+  return replies(items).mockImplementationOnce(async () => ({ ok: true, json: async () => items }))
+    .mockImplementation(async () => ({ ok: true, text: async () =>
+      `<script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', title, datePosted: date, description })}</script>` }))
 }
 function replies(...payload: unknown[]) {
   return jest.fn().mockImplementation(async () => ({ ok: true, json: async () => payload.shift() }))
@@ -71,7 +76,7 @@ it.each(Object.keys(boards) as BoardName[])(
         : kind === 'ashby'
           ? replies({ jobs: [ash, { ...ash, isListed: false }] })
           : kind === 'lever'
-            ? replies([lever, { ...lever, country: 'CA' }])
+            ? leverReply([lever, { ...lever, country: 'CA' }])
             : kind === 'oracle'
               ? replies(oracle(dell), { items: [{ Id: '123', ExternalDescriptionStr: content }] })
               : replies(wd, detail)
@@ -83,7 +88,7 @@ it.each(Object.keys(boards) as BoardName[])(
       company_id: 12,
       title,
       posted_date: today,
-      sourceDateProvenance: kind === 'lever' ? 'first_seen' : 'source',
+      sourceDateProvenance: 'source',
     })
     expect(jobs[0].external_job_id).toMatch(/^[a-z]+_/)
     expect(jobs[0].description).toContain(content)
@@ -193,4 +198,33 @@ it('does not assume the US when location and relative date are absent', async ()
   const page = { total: 1, jobPostings: [{ ...row, postedOn: undefined }] }
   const api = replies(page, { jobPostingInfo: { ...detail.jobPostingInfo, country: null } })
   expect((await collectBoard('Intel', 1, true, api)).jobs).toHaveLength(0)
+})
+
+it('requires a verified employer date and prefers the job-specific location', async () => {
+  const jobs = [{ ...role, first_published: null }, { ...role, location: { name: 'Starbase, TX' } },
+    { ...role, id: 999, location: { name: '' } }]
+  const result = await collectBoard('SpaceX', 1, true, replies({ jobs }))
+  expect(result.jobs.map(j => j.location)).toEqual(['Starbase, TX', 'Austin, Texas'])
+})
+it('reads Lever dates and caps samples without treating discovery as publication', async () => {
+  const many = Array(4).fill(lever)
+  const result = await collectBoard('Palantir', 1, true, leverReply(many, today, 'Full details'))
+  expect(result.details).toBe(3)
+  expect(result.jobs[0].description).toBe('Full details')
+  expect((await collectBoard('Palantir', 1, false, leverReply([lever], '2000-01-01'))).jobs).toEqual([])
+  expect((await collectBoard('Palantir', 1, false, leverReply([lever], ''))).jobs).toEqual([])
+  expect(getSourceFailures()).toContain('Missing or mismatched Lever publication evidence')
+  await expect(collectBoard('Palantir', 1, false, replies([{...lever, hostedUrl: url}])))
+    .rejects.toThrow('Unexpected Lever')
+  const unavailable = replies().mockResolvedValueOnce({ ok: true, json: async () => [lever] })
+    .mockResolvedValue({ ok: false, status: 429 })
+  await expect(collectBoard('Palantir', 1, false, unavailable)).rejects.toThrow('429')
+})
+it('merges separate public Oracle qualifications and responsibilities', async () => {
+  const api = replies(oracle(dell), {items:[{Id:'123',ExternalDescriptionStr:content,
+    ExternalResponsibilitiesStr:'Build software',ExternalQualificationsStr:'TypeScript', ExternalPostedEndDate:today}]})
+  const { jobs } = await collectBoard('Dell',1,false,api)
+  expect(jobs[0].description).toContain('TypeScript')
+  expect(jobs[0].description).toContain('Build software')
+  expect(jobs[0].end_date).toBe(today)
 })
