@@ -233,7 +233,7 @@ async function scrapeOneWorkdayUrl(
                         await navigateSource(posting, 'https://jobs.cvshealth.com/us/en/job/' + cvsId + '/' + encodeURIComponent(slug || ''), {
                             waitUntil: 'domcontentloaded', timeout: 30000,
                         })
-                        await posting.getByText(cvsId, { exact: true }).first().waitFor({ timeout: 10000 })
+                        await posting.waitForFunction(id => document.body?.innerText.includes(id), cvsId, { timeout: 12000 })
                         detailLocation = cvsLocation(await posting.locator('body').innerText(), cvsId, title)
                     } catch {
                         noteSourceFailure('CVS location lookup failed')

@@ -60,3 +60,8 @@ export function wellsDescription(body: string, id: string) {
   const end = tail.findIndex((line, i) => /^(similar jobs|related jobs|share this job|recently viewed jobs|apply now|back to search results)$/i.test(line) && i > Math.max(start, 0))
   return tail.slice(Math.max(0, start), end < 0 ? undefined : end).join('\n').trim()
 }
+
+// Greenhouse office assignments can differ from the advertised location.
+export function datavantLocation(location: string, offices: string) {
+  return location.trim() || offices.trim()
+}

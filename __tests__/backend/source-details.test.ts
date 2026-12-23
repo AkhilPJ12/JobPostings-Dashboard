@@ -1,4 +1,4 @@
-import { wellsDescription, cvsLocation, deloitteLocations, microsoftDetail, sameTitle, tiDescription, workdayLocation } from '@/lib/modules/ingestion/details'
+import { datavantLocation, wellsDescription, cvsLocation, deloitteLocations, microsoftDetail, sameTitle, tiDescription, workdayLocation } from '@/lib/modules/ingestion/details'
 
 it('compares normalized titles without losing technical distinctions', () => {
   expect(sameTitle('Data &amp; ML – Engineer', 'Data & ML - Engineer')).toBe(true)
@@ -52,4 +52,9 @@ it('keeps the full Wells Fargo posting between the requisition and related jobs'
   expect(wellsDescription(page, 'R-14')).toBe('')
   expect(wellsDescription(page, '')).toBe('')
   expect(wellsDescription('R-13\nRole summary', 'R-13')).toBe('Role summary')
+})
+
+it('prefers the advertised Datavant location over its administrative office', () => {
+  expect(datavantLocation('Galway, Ireland', 'Remote - United States')).toBe('Galway, Ireland')
+  expect(datavantLocation(' ', 'Jackson, MS')).toBe('Jackson, MS')
 })

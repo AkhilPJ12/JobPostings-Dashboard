@@ -1,3 +1,4 @@
+import { datavantLocation } from '../lib/modules/ingestion/details'
 import { fetchSource } from '../lib/modules/ingestion/http'
 /**
  * Datavant Jobs Scraper
@@ -72,9 +73,10 @@ async function scrapeDatevantJobs() {
 
         const location = j.location?.name || ''
         const officeNames = j.offices?.map(o => o.name).join(', ') || ''
-        const fullLocation = officeNames || location
+        // Office assignments may be administrative. The posting location is shown to applicants.
+        const fullLocation = datavantLocation(location, officeNames)
 
-        if (fullLocation && !isUSLocation(fullLocation) && !fullLocation.toLowerCase().includes('remote')) {
+        if (!isUSLocation(fullLocation)) {
             locationSkipped++
             continue
         }
