@@ -15,12 +15,12 @@ const rules: Rule[] = [
   ],
   [
     'IT & Business Systems',
-    /\b(erp|sap|oracle (scm|hcm|financials)|servicenow|salesforce (developer|admin\w*)|business systems?|it (support|specialist|analyst|manager|engineer)|help desk|desktop support|system[s]? admin\w*)\b/i,
+    /\b(erp|sap|oracle (scm|hcm|financials)|servicenow|salesforce (developer|admin\w*)|business systems?|enterprise applications?|wms|digital tools engineer|endpoint systems?|operational technology|ot technician|it (operations|support|specialist|analyst|manager|engineer)|help desk|desktop support|system[s]? admin\w*)\b/i,
     'Enterprise Applications',
   ],
   [
     'Cybersecurity',
-    /\b(cyber\w*|information security|application security|security (engineer\w*|architect|analyst|operations)|infosec|penetration test\w*|identity and access)\b/i,
+    /\b(cyber\w*|devsecops|security systems engineer|information security|application security|security (engineer\w*|architect|analyst|operations)|infosec|penetration test\w*|identity and access)\b/i,
     'Security Engineering',
   ],
   [
@@ -30,7 +30,7 @@ const rules: Rule[] = [
   ],
   [
     'Hardware & Embedded',
-    /\b(hardware|chip design|firmware|asic|fpga|embedded|silicon|robotics|electrical engineer\w*|rtl design)\b/i,
+    /\b(hardware|avionics|signal processing engineer|dsp engineer|antenna engineer|chip design|firmware|asic|fpga|embedded systems?|embedded software|embedded engineer|silicon|rfic|mmic|pcba?|gnc engineer|microelectronics|circuit design|ic engineer|robotics|electrical engineer\w*|rtl design)\b/i,
     'Hardware Design',
   ],
   [
@@ -40,32 +40,32 @@ const rules: Rule[] = [
   ],
   [
     'Data & Analytics',
-    /\b(data (?:platform|analytic\w*|analyst|scien\w*|engineering|engineer|architect|warehouse|governance)|database|business intelligence|analytics engineer|bi developer)\b/i,
+    /\b(full[ -]?stack analyst|data (?:platform|analytic\w*|analyst|scien\w*|engineering|engineer|architect|warehouse|governance)|database|business intelligence|analytics engineer|bi developer)\b/i,
     'Data Analytics',
   ],
   [
     'Solutions Engineering',
-    /\b(solutions? (?:architect\w*|engineer\w*)|technical support engineer|customer engineer|forward deployed engineer|sales engineer|developer relations)\b/i,
+    /\b(solutions? (?:architect\w*|engineer\w*)|support engineer|customer engineer|forward deployed engineer|sales engineer|developer relations)\b/i,
     'Solutions Architecture',
   ],
   [
     'Software Engineering',
-    /\b(software|developer|programmer|back[ -]?end|front[ -]?end|full[ -]?stack|mobile engineer|ios engineer|android engineer|swe|web engineer|application developer)\b/i,
+    /\b(software|founding engineer|web design engineer|c\+\+ engineer|algorithm engineer|developer|programmer|back[ -]?end|front[ -]?end|full[ -]?stack|mobile engineer|ios engineer|android engineer|swe|web engineer|application developer)\b/i,
     'Software Development',
   ],
   [
     'Cloud & Infrastructure',
-    /\b(sre|devops|site reliability|infrastructure engineer\w*|platform engineer\w*|network deployment technician|infra[ -]delivery install technician|network (?:admin\w*|engineer\w*|architect)|cloud (?:engineer\w*|architect|operations)|data cent(?:er|re) technician)\b/i,
+    /\b(sre|incident management engineer|devops|kubernetes|siteops|site reliability|infrastructure engineer\w*|platform engineer\w*|network deployment technician|infra[ -]delivery install technician|network (?:admin\w*|engineer\w*|architect)|cloud (?:engineer\w*|architect|operations)|data cent(?:er|re) technician)\b/i,
     'Cloud Engineering',
   ],
   [
     'Supply Chain',
-    /\b(supply chain|logistics|procurement|(?:demand|materials?|inventory|supply|production|transportation) plann\w*|sourcing|buyer|inventory (analyst|manager)|s&op)\b/i,
+    /\b(supply chain|carrier relations engineer|bom analyst|supplier quality|supplier development|inventory control|material flow|logistics|procurement|(?:demand|materials?|inventory|supply|production|transportation) plann\w*|sourcing|buyer|inventory (analyst|manager)|s&op)\b/i,
     'Supply Chain Operations',
   ],
 ]
 const tags: [RegExp, string][] = [
-  [/full[ -]?stack/i, 'Full-stack'],
+  [/full[ -]?stack(?! analyst)/i, 'Full-stack'],
   [/front[ -]?end/i, 'Front-end'],
   [/back[ -]?end/i, 'Back-end'],
   [/\b(mobile|android|ios)\b/i, 'Mobile'],
@@ -89,7 +89,7 @@ const tags: [RegExp, string][] = [
   [/\bux research/i, 'UX Research'],
 ]
 const exclude =
-  /\b(counsel|attorney|lawyer|paralegal|nurse|physician|pharmacist|patient care|medical cod\w*|medical assistant|clinical (?:specialist|therapist)|accountant|accounting|recruiter|talent acquisition|account executive|sales (representative|manager)|warehouse (associate|worker|operator)|picker|packer|truck driver|delivery driver|material handler|equipment operator|physical security|security guard)\b/i
+  /\b(human resources business partner|financial reporting|assembly technician|production technician|propulsion technician|integration technician|prefabrication technician|maintenance technician|counsel|attorney|lawyer|paralegal|nurse|physician|pharmacist|patient care|medical cod\w*|medical assistant|clinical (?:specialist|therapist)|accountant|accounting|recruiter|talent acquisition|account executive|sales (representative|manager)|warehouse (associate|worker|operator)|picker|packer|truck driver|delivery driver|material handler|equipment operator|physical security|security guard)\b/i
 export function routeRole(title: string, department = '', description = '') {
   const role = title.replace(/\s+/g, ' ').trim()
   if (!role || exclude.test(role)) return null
@@ -105,7 +105,10 @@ export function routeRole(title: string, department = '', description = '') {
     match(primary) ??
     (science ? match('machine learning') : undefined) ??
     match(role) ??
-    (/\b(engineer|architect|analyst|consultant|scientist|technician)\b/i.test(role) &&
+    (/^(?:associate )?(?:account engineer|compliance analyst)$/i.test(primary)
+      ? match(department)
+      : undefined) ??
+    (/^(?:(?:associate|senior|sr\.?|staff|lead|principal|junior) )?(?:engineer|architect|analyst|consultant|scientist)(?: [iv]+)?$/i.test(primary) &&
     /\b(build|develop|design|implement|maintain|forecast|analyze|manage)\w*\b/i.test(responsibilities)
       ? (match(responsibilities) ?? match(department))
       : undefined)

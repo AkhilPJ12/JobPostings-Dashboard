@@ -24,3 +24,9 @@ Run `pnpm exec tsx scripts/board-sample.ts SpaceX Snowflake Dell` for a read-onl
 - The existing scheduled workflow runs the registry twice daily. Review partial runs independently. Google can still have undated listings, and browser time budgets can truncate deep pagination. Meta, Salesforce, Walmart and Visa need working feeds before a clean scheduled cycle can be claimed.
 - The CI coverage rule covers the nine listed modules in jest.config.js at 100% for all four metrics. Project totals include legacy scrapers, frontend, backend and scripts. Individual entrypoint and runtime tests cover every scheduled source. A mocked browser launch failure verifies failure propagation, not live extraction.
 - For new sources, validate route, date, employer ID, location and detail URL on two samples. Compare with the official search, review rejections and check duplicate IDs. Enable the source and company together through a feature PR after confirming complete pagination. Never use a failed listing response as proof that jobs closed.
+
+## First production verification
+
+All six new collectors wrote 515 unique jobs. Every job had a current tagged profile and appeared in public search. Manual review then found HR, plant labor and finance roles where an incidental phrase in a description or team name had triggered classification. The follow-up rules require an explicit specialty for narrow titles and allow description inference for generic roles such as Consultant or Analyst. Preserve direct matches for RFIC, enterprise systems, sourcing, semiconductor design and network roles. Apply corrections only to the reviewed batch with a matching ID and source hash.
+
+A slower Workday check with explicit US English and JSON headers read Visa, Micron and Intel, then encountered HTTP 429 on Broadcom. Keep these candidates in sample mode. A successful page is insufficient evidence of complete collection.
