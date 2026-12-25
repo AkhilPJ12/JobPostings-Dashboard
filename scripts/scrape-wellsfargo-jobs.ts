@@ -1,3 +1,5 @@
+import { parseJobPosting } from '../lib/modules/ingestion/adapters/job-posting'
+import { sameTitle, wellsDescription, wellsMetadata } from '../lib/modules/ingestion/details'
 import { routeRole } from '../lib/modules/ingestion/domains'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
@@ -20,14 +22,14 @@ import {
     isWithinDaysOrFuture, parsePostedDate, extractPayRange, parseDayMonthYear,
     detectSecurityClearance, detectH1BSponsorship,
     determineLocationType, determineEmploymentType,
-    normalizeDepartment,
+    normalizeDepartment, htmlToText,
     sleep, randomDelay, withScraperRun,
 } from './scraper-utils'
 
 const CONFIG = {
     companyName: 'Wellsfargo',
     dateWindowDays: 14,
-    maxPages: 36, // Keep listing and detail work inside the ten-minute source deadline.
+    maxPages: 100, // Keep listing and detail work inside the ten-minute source deadline.
     detailConcurrency: 4,
 }
 
@@ -50,40 +52,26 @@ async function fetchWFDetail(context: BrowserContext, jobUrl: string): Promise<D
         await navigateSource(page, jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 })
         await sleep(randomDelay(2000, 4000))
 
-        return await page.evaluate(() => {
+        const raw = await page.evaluate(() => {
             const body = document.body.innerText || ''
-            const lines = body.split('\n').map(l => l.trim()).filter(Boolean)
 
             // Title is in the main heading
             const titleEl = document.querySelector('h1')
             const title = titleEl?.textContent?.trim() || ''
 
-            // After the title: LOCATION, Department, Time type, Date, Job ID
-            // Pattern: title line, then location, dept, time, date, jobid on separate lines
-            const titleIdx = lines.findIndex(l => l === title)
-            let location = '', department = '', timeType = '', dateStr = '', jobId = ''
-
-            if (titleIdx >= 0) {
-                // Scan the next few lines after title for metadata
-                for (let i = titleIdx + 1; i < Math.min(titleIdx + 10, lines.length); i++) {
-                    const line = lines[i]
-                    if (/^R-\d+/.test(line)) { jobId = line; continue }
-                    if (/^\d{1,2}\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}$/i.test(line)) { dateStr = line; continue }
-                    if (/^(Full time|Part time|Contract|Temporary)$/i.test(line)) { timeType = line; continue }
-                    if (!location && /[A-Z]{2,}/.test(line) && line.length < 50) { location = line; continue }
-                    if (!department && line.length < 40 && !line.includes('Save') && !line.includes('Apply')) { department = line; continue }
-                    if (line.includes('Job Description') || line.includes('Why Wells Fargo')) break
-                }
-            }
-
-            // Description
-            const descStart = body.indexOf('Job Description')
-            const descAlt = body.indexOf('Why Wells Fargo')
-            const start = descStart > -1 ? descStart : descAlt
-            const desc = start > -1 ? body.slice(start, start + 3000).trim() : ''
-
-            return { title, location, department, timeType, postedDate: dateStr || null, jobId, description: desc.slice(0, 2000) }
+            return { title, body }
         })
+        const details = wellsMetadata(raw.body, raw.title, jobUrl)
+        if (!details) return null
+        const schema = parseJobPosting(await page.content())
+        const verified = schema && sameTitle(schema.title, raw.title) &&
+            (!schema.jobId || schema.jobId.toLowerCase() === details.jobId.toLowerCase()) ? schema : null
+        const description = wellsDescription(raw.body, details.jobId)
+        return {
+            ...details,
+            location: details.location || verified?.location || '',
+            description: description.length >= 300 ? description : htmlToText(verified?.descriptionHtml || ''),
+        }
     } catch {
         return null
     } finally {
@@ -124,7 +112,8 @@ async function scrapeWellsFargoJobs() {
             console.log(`📄 Page ${pageNum}...`)
             const page = await context.newPage()
             await navigateSource(page, url, { waitUntil: 'domcontentloaded', timeout: 60000 })
-            await sleep(randomDelay(3000, 6000))
+            await page.waitForFunction(() => document.querySelector('div.card.card-job') ||
+                /no jobs found|no results/i.test(document.body?.innerText || ''), null, { timeout: 12000 })
 
             const links = await page.evaluate(() => {
                 const cards = Array.from(document.querySelectorAll('div.card.card-job'))
@@ -149,7 +138,11 @@ async function scrapeWellsFargoJobs() {
                 }
             }
             console.log(`   ✅ ${added} new (${jobUrls.length} total)`)
-            if (added === 0) break
+            if (links.length < 20) break
+            if (added === 0) {
+                noteSourceFailure('Wells Fargo repeated a listing page')
+                break
+            }
             if (pageNum === CONFIG.maxPages) hitPageLimit = true
         }
 
@@ -192,7 +185,11 @@ async function scrapeWellsFargoJobs() {
                     noDate++
                     continue
                 }
-                if (!d.postedDate) { noDate++; continue }
+                if (!d.postedDate) {
+                    noteSourceFailure('Wells Fargo missing publication date')
+                    noDate++
+                    continue
+                }
 
                 const postedDate = parseDayMonthYear(d.postedDate)
                 if (!postedDate) { noDate++; continue }
@@ -201,6 +198,10 @@ async function scrapeWellsFargoJobs() {
                     continue
                 }
 
+                if (!sameTitle(d.title, batch[k].title) || !d.location || d.description.length < 300) {
+                    noteSourceFailure('Wells Fargo detail incomplete or title changed')
+                    continue
+                }
                 batchNew++
                 const title = d.title || batch[k].title
                 const fullText = [title, d.location, d.description].join('\n')

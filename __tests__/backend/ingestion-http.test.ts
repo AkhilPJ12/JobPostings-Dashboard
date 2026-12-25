@@ -1,4 +1,4 @@
-import { fetchRenderedSource, fetchSource, isBlockedResponse, SourceBlockedError } from '@/lib/modules/ingestion/http'
+import { rateLimitWait, fetchRenderedSource, fetchSource, isBlockedResponse, SourceBlockedError } from '@/lib/modules/ingestion/http'
 import { getSourceFailures, resetSourceFailures } from '@/lib/modules/ingestion/health'
 import { navigateSource } from '@/lib/modules/ingestion/browser'
 import { fetchWithScrapling } from '@/lib/modules/ingestion/scrapling'
@@ -109,4 +109,15 @@ describe('source challenge handling', () => {
     expect(jest.mocked(fetchWithScrapling).mock.calls.map(call => call[1])).toEqual(['http', 'browser'])
     expect(getSourceFailures()).toEqual([])
   })
+})
+
+it('honors employer cooldowns in either Retry-After format', async () => {
+  const now = Date.parse('2026-12-25T00:00:00Z')
+  expect(rateLimitWait('Fri, 25 Dec 2026 00:01:00 GMT', 0, now)).toBe(60000)
+  expect(rateLimitWait('10', 0)).toBe(10000)
+  expect(rateLimitWait(null, 0)).toBe(5000)
+  expect(rateLimitWait('invalid', 1)).toBe(10000)
+  const read = jest.fn().mockResolvedValue(new Response('Wait', {status: 429, headers: {'Retry-After':'120'}}))
+  await expect(fetchSource('https://careers.example.org/jobs', {}, read)).rejects.toBeInstanceOf(SourceBlockedError)
+  expect(read).toHaveBeenCalledTimes(1)
 })

@@ -1,4 +1,6 @@
-import { detailLocation } from '../lib/modules/ingestion/location'
+import { noteSourceFailure } from '../lib/modules/ingestion/health'
+import { sameTitle } from '../lib/modules/ingestion/details'
+import { detailLocation, intuitLocation } from '../lib/modules/ingestion/location'
 import { parseJobPosting } from '../lib/modules/ingestion/adapters/job-posting'
 import { currentPosting } from '../lib/modules/ingestion/window'
 import { navigateSource } from '../lib/modules/ingestion/browser'
@@ -19,7 +21,7 @@ import {
     DbJob, getCompany, upsertJobsBatch, getCompanyJobCount, logSummary,
     extractPayRange,
     detectSecurityClearance, detectH1BSponsorship,
-    determineLocationType, determineEmploymentType,
+    cleanHtml, determineLocationType, determineEmploymentType,
     normalizeDepartment,
     sleep, randomDelay, withScraperRun,
 } from './scraper-utils'
@@ -50,14 +52,18 @@ async function fetchIntuitDetail(context: BrowserContext, jobUrl: string): Promi
         await sleep(randomDelay(2000, 4000))
 
         const posting = parseJobPosting(await page.content())
-        if (!posting?.postedDate || !currentPosting(posting.postedDate)) return null
+        if (!posting?.postedDate) {
+            noteSourceFailure('Intuit missing posting date')
+            return null
+        }
+        if (!currentPosting(posting.postedDate)) return null
         const detail = await page.evaluate(() => {
             const body = document.body.innerText || ''
             const titleEl = document.querySelector('h1')
             const title = titleEl?.textContent?.trim() || ''
 
             const catMatch = body.match(/Category\s*([^\n]+)/i)
-            const location = document.querySelector('main span.location')?.textContent?.trim() || ''
+
             const idMatch = body.match(/Job ID\s*(\d+)/i)
 
             // Find description — everything between "Apply Now" block and "Qualifications" or end
@@ -87,7 +93,7 @@ async function fetchIntuitDetail(context: BrowserContext, jobUrl: string): Promi
 
             return {
                 title,
-                location,
+                body,
                 category: catMatch?.[1]?.trim() || '',
                 jobId: idMatch?.[1] || '',
                 description: desc,
@@ -95,9 +101,20 @@ async function fetchIntuitDetail(context: BrowserContext, jobUrl: string): Promi
                 preferred,
             }
         })
-        if (detail.title.trim().toLowerCase() !== posting.title.toLowerCase()) return null
-        return { ...detail, postedDate: posting.postedDate, location: detailLocation(detail.location, posting.location) }
+        if (!sameTitle(detail.title, posting.title)) {
+            noteSourceFailure('Intuit posting title mismatch')
+            return null
+        }
+        const description = cleanHtml(posting.descriptionHtml || '')
+        if (description.length > detail.description.length) detail.description = description
+        if (detail.description.length < 300) {
+            noteSourceFailure('Intuit description incomplete')
+            return null
+        }
+        const { body, ...fields } = detail
+        return { ...fields, postedDate: posting.postedDate, location: intuitLocation(body, posting.location) }
     } catch {
+        noteSourceFailure('Intuit detail unavailable')
         return null
     } finally {
         await page.close()
@@ -172,6 +189,7 @@ async function scrapeIntuitJobs() {
             console.log(`   ✅ ${added} new (${allJobLinks.length} total)`)
 
             if (added === 0) {
+                noteSourceFailure('Intuit repeated or empty results page')
                 console.log('   📭 No new jobs. Stopping.')
                 break
             }

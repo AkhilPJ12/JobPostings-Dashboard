@@ -129,6 +129,13 @@ export async function fetchRenderedSource(input: string | URL, fetchImpl: typeof
   return html
 }
 
+export function rateLimitWait(value: string | null, attempt: number, now = Date.now()) {
+  const fallback = 5000 * 2 ** attempt
+  if (!value) return fallback
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now
+  return Number.isNaN(ms) || ms <= 0 ? fallback : ms
+}
+
 async function throttleStart() {
   const preceding = scheduler
   let release!: () => void
@@ -153,9 +160,12 @@ export async function fetchSource(input: string | URL, init: RequestInit = {}, f
       try {
         const response = await fetchImpl(input, { ...init, signal: controller.signal })
         if (await isBlockedResponse(response)) {
-          if (response.status === 429 && attempt < 2) {
-            const retryAfter = Number(response.headers.get('retry-after'))
-            await delay(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 30000) : 1000 * 2 ** attempt)
+          if (response.status === 429) {
+            const wait = rateLimitWait(response.headers.get('retry-after'), attempt)
+            // End this run if the employer's requested cooldown exceeds our retry budget.
+            if (attempt === 2 || wait > 30000)
+              throw new SourceBlockedError(new URL(String(input)).hostname, response.status)
+            await delay(wait)
             continue
           }
           if ((!init.method || init.method.toUpperCase() === 'GET') && !init.body && fallbackMode() !== 'none') {

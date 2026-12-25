@@ -1,9 +1,13 @@
+import { sameTitle } from '../lib/modules/ingestion/details'
+import { publicationDetail } from '../lib/modules/ingestion/publication'
+import { noteSourceFailure } from '../lib/modules/ingestion/health'
+import { currentPosting } from '../lib/modules/ingestion/window'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 /**
  * Goldman Sachs Jobs Scraper
  *
  * Uses the GraphQL API at api-higher.gs.com.
- * No posted dates available — uses first-seen date pattern.
+ * Verify dates against individual detail pages.
  * Detail pages at higher.gs.com/roles/{sourceId} have salary but no date.
  *
  * Usage: pnpm exec tsx scripts/scrape-goldmansachs-jobs.ts
@@ -12,7 +16,7 @@ import { navigateSource } from '../lib/modules/ingestion/browser'
 import { chromium } from 'playwright'
 import {
     DbJob, getCompany, upsertJobsBatch, getCompanyJobCount, logSummary,
-    extractPayRange,
+    cleanHtml, extractPayRange,
     detectSecurityClearance, detectH1BSponsorship,
     determineLocationType, determineEmploymentType,
     normalizeDepartment,
@@ -74,7 +78,7 @@ type GSRole = {
 
 async function scrapeGoldmanSachsJobs() {
     console.log(`🚀 Goldman Sachs Jobs Scraper (GraphQL API)`)
-    console.log(`📅 Using first-seen date (no posting dates available)\n`)
+    console.log(`📅 Checking employer detail dates\n`)
 
     const company = await getCompany(CONFIG.companyName)
     console.log(`✅ Company: ${company.name} (id: ${company.id})`)
@@ -95,7 +99,7 @@ async function scrapeGoldmanSachsJobs() {
     await navigateSource(page, 'https://higher.gs.com/results?JOB_FUNCTION=Software+Engineering&page=1&sort=POSTED_DATE', { waitUntil: 'domcontentloaded', timeout: 30000 })
     await sleep(5000)
 
-    const today = new Date().toISOString().split('T')[0]
+
     const collectedJobs: DbJob[] = []
     const seenIds = new Set<string>()
 
@@ -124,7 +128,7 @@ async function scrapeGoldmanSachsJobs() {
             }, { url: GRAPHQL_URL, variables: JSON.parse(JSON.stringify(variables)), query: SEARCH_QUERY }) as { data: { roleSearch: { totalCount: number; items: GSRole[] } } } | null
 
             if (!data) {
-                console.log(`   ⚠️ API error`)
+                noteSourceFailure('Goldman Sachs listing request failed')
                 break
             }
             const items = data.data?.roleSearch?.items || []
@@ -148,6 +152,24 @@ async function scrapeGoldmanSachsJobs() {
                 // Filter to US only
                 if (loc?.country && !loc.country.includes('United States')) continue
 
+                const url = 'https://higher.gs.com/roles/' + encodeURIComponent(sourceId)
+                const detail = await context.newPage()
+                let posting
+                try {
+                    await navigateSource(detail, url, { waitUntil: 'domcontentloaded', timeout: 20000 })
+                    await detail.locator('body').waitFor()
+                    await detail.waitForFunction(() => document.body?.innerText.length > 800, null, {timeout: 6000})
+                    const body = await detail.locator('body').innerText()
+                    posting = publicationDetail(await detail.content(), role.jobTitle, body)
+                    if (posting && !posting.descriptionHtml) {
+                        posting.descriptionHtml = body.split(/\nOpportunity Overview\s*\n/i)[1] || ''
+                    }
+                } finally { await detail.close() }
+                if (!posting?.postedDate || !posting.descriptionHtml || !sameTitle(posting.title, role.jobTitle)) {
+                    noteSourceFailure('Goldman Sachs missing verified detail or date')
+                    continue
+                }
+                if (!currentPosting(posting.postedDate)) continue
                 const job: DbJob = {
                     company_id: company.id,
                     external_job_id: `gs_${sourceId}`,
@@ -156,8 +178,8 @@ async function scrapeGoldmanSachsJobs() {
                     location_type: determineLocationType(location),
                     department: normalizeDepartment(role.division || 'General', role.jobTitle),
                     employment_type: determineEmploymentType(role.jobTitle),
-                    posted_date: today,
-                    description: `${role.jobTitle} at Goldman Sachs - ${role.division} - ${location}. Level: ${role.corporateTitle}`,
+                    posted_date: posting.postedDate,
+                    description: cleanHtml(posting.descriptionHtml),
                     summary: `${role.jobTitle} at Goldman Sachs - ${location}`.slice(0, 250),
                     required_qualifications: [],
                     preferred_qualifications: [],
@@ -174,6 +196,7 @@ async function scrapeGoldmanSachsJobs() {
             console.log(`   ✅ ${added} US jobs (${collectedJobs.length} total)`)
 
         } catch (err) {
+            noteSourceFailure('Goldman Sachs listing or detail incomplete')
             console.error(`   ❌ Error:`, err)
             break
         }
@@ -184,8 +207,8 @@ async function scrapeGoldmanSachsJobs() {
     console.log(`\n📊 Total: ${collectedJobs.length} jobs`)
     if (collectedJobs.length === 0) { console.log('⚠️  No jobs found.'); return }
 
-    console.log(`\n🗄️  Upserting ${collectedJobs.length} jobs (preserving first-seen dates)...`)
-    const upsertedCount = await upsertJobsBatch(collectedJobs, 50, true)
+    console.log(`\n🗄️  Upserting ${collectedJobs.length} jobs...`)
+    const upsertedCount = await upsertJobsBatch(collectedJobs)
     const dbCount = await getCompanyJobCount(company.id)
     logSummary(CONFIG.companyName, collectedJobs.length, upsertedCount, dbCount,
         company.careers_url || 'https://higher.gs.com/')

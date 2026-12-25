@@ -1,3 +1,4 @@
+import { deloitteLocations } from '../lib/modules/ingestion/details'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 /**
  * Deloitte Jobs Scraper
@@ -150,6 +151,7 @@ async function runDeloitteSource(
                 }
 
                 const meta = parseLocationAndDepartment(c.locationLine)
+                const location = deloitteLocations(html) || meta.location
                 const description = detail.description || cleanHtml(c.title)
                 const quals = parseDescriptionQualifications(description)
                 const postedDate = detail.datePosted
@@ -159,8 +161,8 @@ async function runDeloitteSource(
                     company_id: companyId,
                     external_job_id: `deloitte_${c.id}`,
                     title: c.title,
-                    location: meta.location,
-                    location_type: determineLocationType(meta.location, description),
+                    location,
+                    location_type: determineLocationType(location, description),
                     department: normalizeDepartment(meta.department, c.title),
                     employment_type: determineEmploymentType(c.title),
                     posted_date: postedDate,

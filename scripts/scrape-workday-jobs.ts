@@ -1,3 +1,5 @@
+import { noteSourceFailure } from '../lib/modules/ingestion/health'
+import { cvsLocation, workdayLocation } from '../lib/modules/ingestion/details'
 import { routeRole } from '../lib/modules/ingestion/domains'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 /**
@@ -47,6 +49,7 @@ type WorkdayDetailsResponse = {
     jobPostingInfo?: {
         title?: string
         jobDescription?: string
+        additionalLocations?: string[]
         location?: string
         timeType?: string
         postedOn?: string
@@ -221,9 +224,29 @@ async function scrapeOneWorkdayUrl(
                 if (!detail?.jobDescription) throw new Error('Workday job detail missing')
                 const detailDescription = cleanHtml(detail?.jobDescription || '')
                 const quals = parseDescriptionQualifications(detailDescription)
-                const detailLocation = detail?.location?.trim() || location
-                const detailPosted = parseRelativePostedDate(detail?.postedOn)
-                    || parsePostedDate(detail?.startDate || null)
+                let detailLocation = workdayLocation(detail, location)
+                const cvsId = id.match(/^R\d+/)?.[0]
+                if (!detailLocation && company.name === 'CVS' && cvsId) {
+                    const slug = externalPath.split('/').pop()?.split('_')[0].replace(/-+/g, '-')
+                    const posting = await context.newPage()
+                    try {
+                        await navigateSource(posting, 'https://jobs.cvshealth.com/us/en/job/' + cvsId + '/' + encodeURIComponent(slug || ''), {
+                            waitUntil: 'domcontentloaded', timeout: 30000,
+                        })
+                        await posting.waitForFunction(id => document.body?.innerText.includes(id), cvsId, { timeout: 12000 })
+                        detailLocation = cvsLocation(await posting.locator('body').innerText(), cvsId, title)
+                    } catch {
+                        noteSourceFailure('CVS location lookup failed')
+                    } finally {
+                        await posting.close()
+                    }
+                }
+                if (!detailLocation) {
+                    noteSourceFailure('Workday location unavailable')
+                    continue
+                }
+                const detailPosted = parsePostedDate(detail.startDate || null)
+                    || parseRelativePostedDate(detail.postedOn)
                     || postedDate
 
                 if (!detailPosted || !isWithinDaysOrFuture(detailPosted, CONFIG.dateWindowDays)) {
