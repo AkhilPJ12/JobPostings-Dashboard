@@ -1,5 +1,5 @@
 import { sameTitle } from '../lib/modules/ingestion/details'
-import { parseJobPosting } from '../lib/modules/ingestion/adapters/job-posting'
+import { publicationDetail } from '../lib/modules/ingestion/publication'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
 import { currentPosting } from '../lib/modules/ingestion/window'
 import { navigateSource } from '../lib/modules/ingestion/browser'
@@ -39,11 +39,6 @@ async function fetchInfosysDetail(context: BrowserContext, jobUrl: string): Prom
         await navigateSource(page, jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 })
         await sleep(randomDelay(2000, 4000))
 
-        const posting = parseJobPosting(await page.content())
-        if (!posting?.postedDate) {
-            noteSourceFailure('Infosys detail lacks a verified posting date')
-            return null
-        }
         const facts = await page.evaluate(() => {
             const body = document.body.innerText || ''
             const titleEl = document.querySelector('h1') || document.querySelector('[class*=job-title]')
@@ -56,18 +51,19 @@ async function fetchInfosysDetail(context: BrowserContext, jobUrl: string): Prom
 
             // Description: everything after the metadata
             const descStart = body.indexOf('Infosys is seeking') > -1 ? body.indexOf('Infosys is seeking') : body.indexOf('Job Description')
-            const desc = descStart > -1 ? body.slice(descStart, descStart + 3000).trim() : ''
+            const desc = descStart > -1 ? body.slice(descStart).split(/\nApply now\n/i)[0].trim() : ''
 
             return {
                 title,
                 location: locMatch?.[1]?.trim() || '',
                 salary,
-                description: desc.slice(0, 2000),
+                description: desc,
                 skills: skillsMatch?.[1]?.trim() || '',
             }
         })
-        if (!sameTitle(posting.title, facts.title)) {
-            noteSourceFailure('Infosys title changed on detail page')
+        const posting = publicationDetail(await page.content(), facts.title, await page.locator('body').innerText())
+        if (!posting?.postedDate) {
+            noteSourceFailure('Infosys detail lacks a verified publication date or matching title')
             return null
         }
         return { ...facts, posted: posting.postedDate }

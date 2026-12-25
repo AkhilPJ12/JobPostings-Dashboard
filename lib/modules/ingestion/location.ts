@@ -6,3 +6,9 @@ export function detailLocation(...values: (string | undefined)[]) {
   }
   return ''
 }
+
+// The first location span on Intuit pages may belong to a recommended role.
+export function intuitLocation(body: string, structured: string) {
+  const field = body.match(/^Location[ \t]+([^\n]+)\s*\nJob ID\s+\d+\b/im)?.[1]
+  return detailLocation(field, structured)
+}

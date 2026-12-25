@@ -65,3 +65,22 @@ export function wellsDescription(body: string, id: string) {
 export function datavantLocation(location: string, offices: string) {
   return location.trim() || offices.trim()
 }
+
+/** Read only the metadata block between the role heading and its requisition.
+ * Remote and multi-office labels can exceed the old 50-character limit.
+ */
+export function wellsMetadata(body: string, title: string, url: string) {
+  const id = url.match(/\/jobs\/(R-\d+)(?:\/|$)/i)?.[1].toUpperCase()
+  if (!id) return null
+  const lines = body.split('\n').map(line => line.trim()).filter(Boolean)
+  const heading = lines.findIndex(line => sameTitle(line, title))
+  const end = lines.findIndex((line, i) => i > heading && line.toUpperCase() === id)
+  if (heading < 0 || end < 0 || end - heading > 20) return null
+  const meta = lines.slice(heading + 1, end).filter(line => !/^(?:apply(?: now)?|save(?: job)?|share|show more)$/i.test(line))
+  const postedDate = meta.find(line => /^\d{1,2}\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}$/i.test(line)) || null
+  const timeType = meta.find(line => /^(Full time|Part time|Contract|Temporary)$/i.test(line)) || ''
+  const labels = meta.filter(line => line !== timeType && line !== postedDate)
+  const location = labels.filter(line => /^[A-Z][A-Z., \-()\d]+$/.test(line) || /^remote\b/i.test(line)).join('; ')
+  const department = labels.find(line => !location.includes(line)) || ''
+  return {title, location, department, timeType, postedDate, jobId: id}
+}

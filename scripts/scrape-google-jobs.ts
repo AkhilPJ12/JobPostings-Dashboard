@@ -1,3 +1,4 @@
+import { publicationDetail } from '../lib/modules/ingestion/publication'
 import { routeRole } from '../lib/modules/ingestion/domains'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
@@ -15,7 +16,7 @@ import { chromium } from 'playwright'
 import {
     DbJob, getCompany, upsertJobsBatch, getCompanyJobCount, logSummary,
     isWithinDaysOrFuture, parsePostedDate,
-    cleanHtml, extractPayRange,
+    cleanHtml, htmlToText, extractPayRange,
     detectSecurityClearance, detectH1BSponsorship,
     determineLocationType, determineEmploymentType,
     normalizeDepartment,
@@ -270,7 +271,7 @@ async function _runGoogleUrl(baseUrl: string, pages: number, requireDate: boolea
 /**
  * Fetch datePosted from a Google job detail page via JSON-LD structured data.
  */
-async function fetchGoogleDetailDate(jobUrl: string): Promise<string | null> {
+async function fetchGoogleDetailDate(jobUrl: string, title: string): Promise<string | null> {
     try {
         const resp = await fetch(jobUrl, {
             signal: AbortSignal.timeout(10000),
@@ -281,19 +282,7 @@ async function fetchGoogleDetailDate(jobUrl: string): Promise<string | null> {
         })
         if (!resp.ok) return null
         const html = await resp.text()
-        const regex = /<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/gi
-        let match: RegExpExecArray | null
-        while ((match = regex.exec(html)) !== null) {
-            try {
-                const parsed = JSON.parse(match[1].trim())
-                const entries = Array.isArray(parsed) ? parsed : [parsed]
-                for (const e of entries) {
-                    if (e?.['@type'] === 'JobPosting' && e?.datePosted) {
-                        return parsePostedDate(String(e.datePosted))
-                    }
-                }
-            } catch { /* ignore malformed JSON-LD */ }
-        }
+        return publicationDetail(html, title, htmlToText(html))?.postedDate || null
     } catch { /* ignore fetch errors */ }
     return null
 }
@@ -339,7 +328,7 @@ async function scrapeGoogleJobs() {
         // If no date from list page, try fetching the detail page JSON-LD
         if (!postedDate && j.url && detailDateAttempts < 10 && Date.now() < deadline - 120000) {
             detailDateAttempts++
-            postedDate = await fetchGoogleDetailDate(j.url)
+            postedDate = await fetchGoogleDetailDate(j.url, j.title)
             if (postedDate) detailFetched++
         }
 

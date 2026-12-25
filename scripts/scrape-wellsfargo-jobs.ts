@@ -1,4 +1,5 @@
-import { sameTitle, wellsDescription } from '../lib/modules/ingestion/details'
+import { parseJobPosting } from '../lib/modules/ingestion/adapters/job-posting'
+import { sameTitle, wellsDescription, wellsMetadata } from '../lib/modules/ingestion/details'
 import { routeRole } from '../lib/modules/ingestion/domains'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
@@ -21,7 +22,7 @@ import {
     isWithinDaysOrFuture, parsePostedDate, extractPayRange, parseDayMonthYear,
     detectSecurityClearance, detectH1BSponsorship,
     determineLocationType, determineEmploymentType,
-    normalizeDepartment,
+    normalizeDepartment, htmlToText,
     sleep, randomDelay, withScraperRun,
 } from './scraper-utils'
 
@@ -53,35 +54,24 @@ async function fetchWFDetail(context: BrowserContext, jobUrl: string): Promise<D
 
         const raw = await page.evaluate(() => {
             const body = document.body.innerText || ''
-            const lines = body.split('\n').map(l => l.trim()).filter(Boolean)
 
             // Title is in the main heading
             const titleEl = document.querySelector('h1')
             const title = titleEl?.textContent?.trim() || ''
 
-            // After the title: LOCATION, Department, Time type, Date, Job ID
-            // Pattern: title line, then location, dept, time, date, jobid on separate lines
-            const titleIdx = lines.findIndex(l => l === title)
-            let location = '', department = '', timeType = '', dateStr = '', jobId = ''
-
-            if (titleIdx >= 0) {
-                // Scan the next few lines after title for metadata
-                for (let i = titleIdx + 1; i < Math.min(titleIdx + 10, lines.length); i++) {
-                    const line = lines[i]
-                    if (/^R-\d+/.test(line)) { jobId = line; continue }
-                    if (/^\d{1,2}\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}$/i.test(line)) { dateStr = line; continue }
-                    if (/^(Full time|Part time|Contract|Temporary)$/i.test(line)) { timeType = line; continue }
-                    if (!location && /[A-Z]{2,}/.test(line) && line.length < 50) { location = line; continue }
-                    if (!department && line.length < 40 && !line.includes('Save') && !line.includes('Apply')) { department = line; continue }
-                    if (line.includes('Job Description') || line.includes('Why Wells Fargo')) break
-                }
-            }
-
-            return { title, location, department, timeType, postedDate: dateStr || null, jobId, body }
+            return { title, body }
         })
-        const { body, ...detail } = raw
-        if (detail.jobId.toLowerCase() !== jobUrl.match(/\/(r-\d+)\//i)?.[1].toLowerCase()) return null
-        return { ...detail, description: wellsDescription(body, detail.jobId) }
+        const details = wellsMetadata(raw.body, raw.title, jobUrl)
+        if (!details) return null
+        const schema = parseJobPosting(await page.content())
+        const verified = schema && sameTitle(schema.title, raw.title) &&
+            (!schema.jobId || schema.jobId.toLowerCase() === details.jobId.toLowerCase()) ? schema : null
+        const description = wellsDescription(raw.body, details.jobId)
+        return {
+            ...details,
+            location: details.location || verified?.location || '',
+            description: description.length >= 300 ? description : htmlToText(verified?.descriptionHtml || ''),
+        }
     } catch {
         return null
     } finally {
@@ -195,7 +185,11 @@ async function scrapeWellsFargoJobs() {
                     noDate++
                     continue
                 }
-                if (!d.postedDate) { noDate++; continue }
+                if (!d.postedDate) {
+                    noteSourceFailure('Wells Fargo missing publication date')
+                    noDate++
+                    continue
+                }
 
                 const postedDate = parseDayMonthYear(d.postedDate)
                 if (!postedDate) { noDate++; continue }

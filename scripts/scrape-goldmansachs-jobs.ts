@@ -1,5 +1,5 @@
 import { sameTitle } from '../lib/modules/ingestion/details'
-import { parseJobPosting } from '../lib/modules/ingestion/adapters/job-posting'
+import { publicationDetail } from '../lib/modules/ingestion/publication'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
 import { currentPosting } from '../lib/modules/ingestion/window'
 import { navigateSource } from '../lib/modules/ingestion/browser'
@@ -128,7 +128,7 @@ async function scrapeGoldmanSachsJobs() {
             }, { url: GRAPHQL_URL, variables: JSON.parse(JSON.stringify(variables)), query: SEARCH_QUERY }) as { data: { roleSearch: { totalCount: number; items: GSRole[] } } } | null
 
             if (!data) {
-                console.log(`   ⚠️ API error`)
+                noteSourceFailure('Goldman Sachs listing request failed')
                 break
             }
             const items = data.data?.roleSearch?.items || []
@@ -159,7 +159,11 @@ async function scrapeGoldmanSachsJobs() {
                     await navigateSource(detail, url, { waitUntil: 'domcontentloaded', timeout: 20000 })
                     await detail.locator('body').waitFor()
                     await detail.waitForFunction(() => document.body?.innerText.length > 800, null, {timeout: 6000})
-                    posting = parseJobPosting(await detail.content())
+                    const body = await detail.locator('body').innerText()
+                    posting = publicationDetail(await detail.content(), role.jobTitle, body)
+                    if (posting && !posting.descriptionHtml) {
+                        posting.descriptionHtml = body.split(/\nOpportunity Overview\s*\n/i)[1] || ''
+                    }
                 } finally { await detail.close() }
                 if (!posting?.postedDate || !posting.descriptionHtml || !sameTitle(posting.title, role.jobTitle)) {
                     noteSourceFailure('Goldman Sachs missing verified detail or date')

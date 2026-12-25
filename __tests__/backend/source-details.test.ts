@@ -1,4 +1,4 @@
-import { datavantLocation, wellsDescription, cvsLocation, deloitteLocations, microsoftDetail, sameTitle, tiDescription, workdayLocation } from '@/lib/modules/ingestion/details'
+import { wellsMetadata, datavantLocation, wellsDescription, cvsLocation, deloitteLocations, microsoftDetail, sameTitle, tiDescription, workdayLocation } from '@/lib/modules/ingestion/details'
 
 it('compares normalized titles without losing technical distinctions', () => {
   expect(sameTitle('Data &amp; ML – Engineer', 'Data & ML - Engineer')).toBe(true)
@@ -57,4 +57,16 @@ it('keeps the full Wells Fargo posting between the requisition and related jobs'
 it('prefers the advertised Datavant location over its administrative office', () => {
   expect(datavantLocation('Galway, Ireland', 'Remote - United States')).toBe('Galway, Ireland')
   expect(datavantLocation(' ', 'Jackson, MS')).toBe('Jackson, MS')
+})
+
+it('reads long Wells Fargo locations and checks the detail URL against the requisition', () => {
+  const location = 'CHARLOTTE BOSTON NEW YORK SAN FRANCISCO MINNEAPOLIS PHOENIX'
+  const page = ['Engineer', 'Apply now', location, 'Technology', 'Full time', '21 Dec 2026', 'R-123', 'BOSTON'].join('\n')
+  const url = 'https://www.wellsfargojobs.com/en/jobs/r-123/engineer/'
+  expect(wellsMetadata(page,'Engineer',url)).toEqual({
+    title:'Engineer',location,department:'Technology',timeType:'Full time',postedDate:'21 Dec 2026',jobId:'R-123',
+  })
+  expect(wellsMetadata(page, 'Engineer',url.replace('123','124'))).toBeNull()
+  expect(wellsMetadata(page,'Manager',url)).toBeNull()
+  expect(wellsMetadata(page,'Engineer','https://example.com/')).toBeNull()
 })
