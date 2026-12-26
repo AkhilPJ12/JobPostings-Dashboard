@@ -19,3 +19,15 @@ export function publicationDetail(html: string, title: string, visible = '') {
     location: posting?.location || '', jobId: posting?.jobId || '',
   }
 }
+
+/** The same check for sources that publish no date. The requested role must be on
+ * the page. An empty postedDate means the job can only be labelled "first seen".
+ */
+export function roleDetail(html: string, title: string, visible = '') {
+  const dated = publicationDetail(html, title, visible)
+  if (dated) return dated
+  const posting = parseJobPosting(html)
+  if (posting ? !sameTitle(posting.title, title) : !visible.split('\n').some(line => sameTitle(line.trim(), title))) return null
+  return { title, postedDate: '', descriptionHtml: posting?.descriptionHtml || '',
+    location: posting?.location || '', jobId: posting?.jobId || '' }
+}

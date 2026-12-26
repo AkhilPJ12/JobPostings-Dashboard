@@ -561,18 +561,32 @@ let activeScrapeCounters: {
     rejectedIds: Set<string>
 } | null = null
 
+/** Date jobs without a publication date by the day this project first saw them.
+ * Identities outlive deleted rows, so a long-open job cannot return as new.
+ */
+async function withFirstSeenDates(jobs: DbJob[], today: string): Promise<DbJob[]> {
+    const undated = jobs.filter(job => job.sourceDateProvenance === 'first_seen').map(job => job.external_job_id)
+    const seen = new Map<string, string>()
+    for (let i = 0; i < undated.length; i += 100) {
+        const { data, error } = await supabase.from('job_source_identities')
+            .select('external_job_id, first_seen_at').in('external_job_id', undated.slice(i, i + 100))
+        if (error) throw new Error(`Could not load first-seen dates: ${error.message}`)
+        for (const row of data || []) seen.set(row.external_job_id, row.first_seen_at.slice(0, 10))
+    }
+    return jobs.map(job => job.sourceDateProvenance === 'first_seen'
+        ? { ...job, posted_date: seen.get(job.external_job_id) || today } : job)
+}
+
 export async function upsertJobsBatch(
     jobs: DbJob[],
     batchSize = 50,
-    preservePostedDate = false,
 ): Promise<number> {
     // Bound trigger work per transaction even when an adapter requests larger batches.
     if (!Number.isInteger(batchSize) || batchSize < 1) throw new Error('Invalid batch size')
     const counters = activeScrapeCounters
     const window = postingWindow()
-    jobs = jobs.flatMap(job => {
-        if (preservePostedDate || job.sourceDateProvenance === 'first_seen' ||
-            !currentPosting(job.posted_date, job.end_date, window)) {
+    jobs = (await withFirstSeenDates(jobs, window.today)).flatMap(job => {
+        if (!currentPosting(job.posted_date, job.end_date, window)) {
             counters?.rejectedIds.add(job.external_job_id)
             return []
         }
@@ -690,11 +704,11 @@ export function logSummary(companyName: string, collected: number, upserted: num
 // ─── Job Lifecycle Cleanup ───────────────────────────────────────────────────
 
 /** Delete expired postings, including inactive rows. Preserve source identities.
- * Quarantine records with missing or unverified dates instead of treating discovery as publication.
+ * Quarantine records with missing or unverified dates. First-seen dates are labelled as such and kept.
  */
 export async function cleanupOldJobs(): Promise<number> {
     const { first, today } = postingWindow()
-    const invalid = `posted_date.gt.${today},posted_date.is.null,date_provenance.neq.source,date_provenance.is.null,end_date.lt.${today}`
+    const invalid = `posted_date.gt.${today},posted_date.is.null,date_provenance.eq.legacy_unknown,date_provenance.is.null,end_date.lt.${today}`
     let deleted = 0
     for (const expired of [true, false]) {
         while (true) {

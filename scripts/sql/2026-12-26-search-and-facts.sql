@@ -124,4 +124,6 @@ $$;
 
 revoke all on function public.normalize_search_text(text) from public, anon, authenticated;
 grant execute on function public.normalize_search_text(text) to service_role;
+-- Scrapers read first-seen dates before saving jobs that carry no posting date.
+grant select on public.job_source_identities to service_role;
 notify pgrst, 'reload schema';

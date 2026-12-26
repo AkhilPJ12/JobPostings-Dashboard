@@ -1,5 +1,6 @@
 import { sameTitle } from '../lib/modules/ingestion/details'
-import { publicationDetail } from '../lib/modules/ingestion/publication'
+import { routeRole } from '../lib/modules/ingestion/domains'
+import { roleDetail } from '../lib/modules/ingestion/publication'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
 import { currentPosting } from '../lib/modules/ingestion/window'
 import { navigateSource } from '../lib/modules/ingestion/browser'
@@ -9,7 +10,7 @@ import { navigateSource } from '../lib/modules/ingestion/browser'
  * Scrapes job listings from digitalcareers.infosys.com.
  * List page: paginated via page param, up to 100 per page.
  * Detail page: has salary, skills, description — but NO posted date.
- * Only dated postings may be written.
+ * Undated jobs are saved with the day they were first seen.
  *
  * Usage: pnpm exec tsx scripts/scrape-infosys-jobs.ts
  */
@@ -61,12 +62,12 @@ async function fetchInfosysDetail(context: BrowserContext, jobUrl: string): Prom
                 skills: skillsMatch?.[1]?.trim() || '',
             }
         })
-        const posting = publicationDetail(await page.content(), facts.title, await page.locator('body').innerText())
-        if (!posting?.postedDate) {
-            noteSourceFailure('Infosys detail lacks a verified publication date or matching title')
+        const posting = roleDetail(await page.content(), facts.title, await page.locator('body').innerText())
+        if (!posting) {
+            noteSourceFailure('Infosys detail does not show the requested role')
             return null
         }
-        return { ...facts, posted: posting.postedDate }
+        return { ...facts, posted: posting.postedDate || '' }
     } catch {
         noteSourceFailure('Unable to read Infosys detail')
         return null
@@ -85,6 +86,7 @@ async function scrapeInfosysJobs() {
     const urls = [company.careers_url, company.careers_url_1].filter(Boolean) as string[]
     if (urls.length === 0) { console.error('❌ No careers URL'); return }
 
+    const deadline = Date.now() + 510_000
     const browser = await chromium.launch({ headless: true })
     const context = await browser.newContext({
         userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
@@ -132,18 +134,25 @@ async function scrapeInfosysJobs() {
         console.log(`\n📋 ${allJobLinks.length} jobs. Fetching details...`)
         if (allJobLinks.length === 0) { console.log('⚠️  No jobs found.'); return }
 
-        const collectedJobs: DbJob[] = []
+        const links = allJobLinks.filter(link => routeRole(link.title))
         const detailConcurrency = 4
+        let collected = 0
+        let upsertedCount = 0
 
-        for (let i = 0; i < allJobLinks.length; i += detailConcurrency) {
-            const batch = allJobLinks.slice(i, i + detailConcurrency)
-            console.log(`🔍 Details ${i + 1}–${Math.min(i + detailConcurrency, allJobLinks.length)} / ${allJobLinks.length}`)
+        for (let i = 0; i < links.length; i += detailConcurrency) {
+            if (Date.now() >= deadline) {
+                noteSourceFailure('Infosys stopped at its time limit')
+                break
+            }
+            const batch = links.slice(i, i + detailConcurrency)
+            const collectedJobs: DbJob[] = []
+            console.log(`🔍 Details ${i + 1}–${Math.min(i + detailConcurrency, links.length)} / ${links.length}`)
 
             const details = await Promise.all(batch.map(j => fetchInfosysDetail(context, j.url)))
 
             for (let k = 0; k < batch.length; k++) {
                 const d = details[k]
-                if (!d || !currentPosting(d.posted)) continue
+                if (!d || (d.posted && !currentPosting(d.posted))) continue
                 if (!sameTitle(d.title, batch[k].title)) {
                     noteSourceFailure('Infosys link does not match listing')
                     continue
@@ -160,7 +169,8 @@ async function scrapeInfosysJobs() {
                     location_type: determineLocationType(location),
                     department: normalizeDepartment('General', title),
                     employment_type: determineEmploymentType(title),
-                    posted_date: d.posted,
+                    posted_date: d.posted || new Date().toISOString().slice(0, 10),
+                    sourceDateProvenance: d.posted ? 'source' : 'first_seen',
                     description: d?.description || '',
                     summary: `${title} at Infosys - ${location}`.slice(0, 250),
                     required_qualifications: [],
@@ -173,15 +183,14 @@ async function scrapeInfosysJobs() {
                 }
                 collectedJobs.push(job)
             }
+            // Save as we go so the time limit cannot lose finished work.
+            if (collectedJobs.length) upsertedCount += await upsertJobsBatch(collectedJobs)
+            collected += collectedJobs.length
             await sleep(randomDelay(300, 800))
         }
 
-        console.log(`\n📊 Total: ${collectedJobs.length} jobs`)
-
-        console.log(`\n🗄️  Upserting ${collectedJobs.length} jobs...`)
-        const upsertedCount = await upsertJobsBatch(collectedJobs)
         const dbCount = await getCompanyJobCount(company.id)
-        logSummary(CONFIG.companyName, collectedJobs.length, upsertedCount, dbCount, urls[0])
+        logSummary(CONFIG.companyName, collected, upsertedCount, dbCount, urls[0])
     } finally {
         await browser.close()
     }

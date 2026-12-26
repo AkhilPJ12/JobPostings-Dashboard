@@ -267,3 +267,22 @@ it('checks Meta detail dates across pages and ignores outdated listings and off-
     expect.objectContaining({ external_job_id: 'meta_456', posted_date: today }),
   ])
 })
+
+it.each(['goldmansachs', 'infosys'])('saves undated %s jobs as first seen', async name => {
+  jest.isolateModules(() => require('../../scripts/scrape-' + name + '-jobs'))
+  const listed = { url: 'https://digitalcareers.infosys.com/company-job/description/reqid/1BR', title, id: '1BR' }
+  const role = (id: string, jobTitle: string, country = 'United States') => ({ roleId: id, jobTitle, division: 'Engineering',
+    locations: [{ primary: true, city: 'Dallas', state: 'Texas', country }] })
+  const lists: unknown[] = name === 'infosys'
+    ? [[listed, { ...listed, id: '2BR', title: 'Payroll Clerk' }], [], { title, location: 'Austin, TX', salary: '', description, skills: '' }]
+    : [{ data: { roleSearch: { totalCount: 3, items: [role('1', title), role('2', title, 'India'), role('3', 'Payroll Clerk')] } } },
+       { data: { roleSearch: { items: [] } } }]
+  const page = { goto: async () => ({ status: () => 200, headers: () => ({}) }), on: () => {}, close: async () => {},
+    content: async () => '<h1>' + title + '</h1>', waitForFunction: async () => {}, evaluate: async () => lists.shift(),
+    locator: () => ({ waitFor: async () => {}, innerText: async () => title + '\nOpportunity Overview\n' + description }) }
+  mockLaunch.mockResolvedValueOnce({ close: async () => {}, newContext: async () => ({ newPage: async () => page }) })
+  await mockRun()
+  expect(mockWrite.mock.calls.flatMap(([jobs]) => jobs)).toEqual([
+    expect.objectContaining({ title, posted_date: today, sourceDateProvenance: 'first_seen' }),
+  ])
+}, 40000)

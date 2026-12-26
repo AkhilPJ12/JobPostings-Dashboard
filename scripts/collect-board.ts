@@ -153,6 +153,7 @@ export async function collectBoard(
     end?: string | null,
     jobType?: string | null,
     workMode?: string | null,
+    provenance: 'source' | 'first_seen' = 'source',
   ) {
     if (!date) return
     const day = date.slice(0, 10)
@@ -174,7 +175,7 @@ export async function collectBoard(
       department: dept || '',
       posted_date: day,
       end_date: end?.slice(0, 10) || null,
-      sourceDateProvenance: 'source',
+      sourceDateProvenance: provenance,
       structuredSourceFields: { department: dept ? truncateField(dept) : null,
         location_type: workdayWorkMode(workMode) },
       sourceHints: { employmentType: jobType || '' },
@@ -228,13 +229,14 @@ export async function collectBoard(
       details++
       if (!response.ok) throw new Error(name + ' detail HTTP ' + response.status)
       const posting = parseJobPosting(await response.text())
-      if (!posting?.postedDate || !sameTitle(posting.title, j.text)) {
-        noteSourceFailure('Missing or mismatched Lever publication evidence')
+      if (posting && !sameTitle(posting.title, j.text)) {
+        noteSourceFailure('Lever detail does not match its listing')
         continue
       }
       add(j.id, j.text, j.categories.location,
-        posting.descriptionHtml || [j.descriptionPlain, ...j.lists.flatMap((l) => [l.text, l.content])]
-          .join('\n'), j.hostedUrl, posting.postedDate, j.categories.team, null, j.categories.commitment, j.workplaceType)
+        posting?.descriptionHtml || [j.descriptionPlain, ...j.lists.flatMap((l) => [l.text, l.content])]
+          .join('\n'), j.hostedUrl, posting?.postedDate || today, j.categories.team, null, j.categories.commitment, j.workplaceType,
+        posting?.postedDate ? 'source' : 'first_seen')
     }
   } else {
     const root =

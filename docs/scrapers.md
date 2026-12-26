@@ -92,7 +92,7 @@ File: `scripts/scrape-google-jobs.ts`
 ### Fallback behavior
 1. Primary URL with date-required mode.
 2. Secondary `careers_url_1` if no dates found.
-3. If no date source, scrape first 20 pages and store with fallback date (today).
+3. If no date source, read the ten newest pages and label the jobs with the day they were first seen.
 
 ### Pagination
 - `maxPages = 150`

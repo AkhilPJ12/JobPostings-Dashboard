@@ -9,7 +9,7 @@ import { validSourceUrl } from '../lib/modules/ingestion/urls'
  * Fallback policy:
  * 1) Scrape `careers_url` first
  * 2) If posted date is unavailable in job positions, try `careers_url_1`
- * 3) Verify datePosted on detail pages and skip postings with no publication evidence.
+ * 3) Verify datePosted on detail pages. Label the remaining jobs with the day they were first seen.
  */
 
 import { chromium } from 'playwright'
@@ -132,6 +132,8 @@ function parseGoogleDetailText(fullText: string): GoogleJobDetail {
 
 function buildGooglePageUrl(baseUrl: string, pageNum: number): string {
     const url = new URL(baseUrl)
+    // Newest first, so the scanned pages hold the jobs that are new since the last run.
+    url.searchParams.set('sort_by', 'date')
     const pageIndex = Math.max(0, pageNum - 1)
     if (pageIndex === 0) return url.toString()
     url.searchParams.set('page', String(pageIndex))
@@ -206,7 +208,7 @@ async function _runGoogleUrl(baseUrl: string, pages: number, requireDate: boolea
 
             if (jobs.length === 0 && pageNum === 1) {
                 console.log('   ⚠️ No jobs found with selectors. Retrying with networkidle...')
-                await navigateSource(page, baseUrl, { waitUntil: 'networkidle', timeout: 60000 })
+                await navigateSource(page, pageUrl, { waitUntil: 'networkidle', timeout: 60000 })
                 await sleep(3000)
                 jobs = await page.evaluate(() => {
                     let cards = Array.from(document.querySelectorAll('li.lLd3Je'))
@@ -259,7 +261,7 @@ async function _runGoogleUrl(baseUrl: string, pages: number, requireDate: boolea
         }
 
         if (requireDate && !hasAnyPostedDate) {
-            return { hasDate: false, jobs: [] as ExtractedJob[] }
+            return { hasDate: false, jobs: collected }
         }
 
         return { hasDate: hasAnyPostedDate, jobs: collected }
@@ -313,8 +315,7 @@ async function scrapeGoogleJobs() {
             }
         }
         if (!result.hasDate) {
-            console.log('⚠️ No list posting dates. Checking detail pages for publication dates.')
-            noteSourceFailure('Google listing dates unavailable; scan ended after the first ten pages')
+            console.log('⚠️ No list posting dates. Reading the ten newest pages.')
         }
     }
 
@@ -332,11 +333,10 @@ async function scrapeGoogleJobs() {
             if (postedDate) detailFetched++
         }
 
-        if (!postedDate || !isWithinDaysOrFuture(postedDate, CONFIG.dateWindowDays)) {
+        if (postedDate && !isWithinDaysOrFuture(postedDate, CONFIG.dateWindowDays)) {
             continue
         }
 
-        const finalPostedDate = postedDate
         const job: DbJob = {
             company_id: company.id,
             external_job_id: `google_${j.id}`,
@@ -345,8 +345,8 @@ async function scrapeGoogleJobs() {
             location_type: determineLocationType(j.location),
             department: normalizeDepartment('General', j.title),
             employment_type: determineEmploymentType(j.title),
-            posted_date: finalPostedDate,
-            sourceDateProvenance: 'source',
+            posted_date: postedDate || new Date().toISOString().slice(0, 10),
+            sourceDateProvenance: postedDate ? 'source' : 'first_seen',
             description: cleanHtml(j.text),
             summary: `${j.title} at Google - ${j.location}`,
             required_qualifications: [],
@@ -374,6 +374,8 @@ async function scrapeGoogleJobs() {
     if (existingError) throw existingError
     const existingIds = new Set((existingRows || []).map(row => row.external_job_id))
     const newJobs = collectedJobs.filter(job => !existingIds.has(job.external_job_id))
+    // Read descriptions for new jobs first in case time runs out.
+    collectedJobs.sort((a, b) => Number(existingIds.has(a.external_job_id)) - Number(existingIds.has(b.external_job_id)))
     const sourceOnlyCount = newJobs.length ? await upsertJobsBatch(newJobs) : 0
 
     // Phase 2: Enrich each job by visiting its detail page

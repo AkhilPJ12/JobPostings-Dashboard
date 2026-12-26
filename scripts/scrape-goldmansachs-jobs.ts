@@ -1,5 +1,6 @@
 import { sameTitle } from '../lib/modules/ingestion/details'
-import { publicationDetail } from '../lib/modules/ingestion/publication'
+import { routeRole } from '../lib/modules/ingestion/domains'
+import { roleDetail } from '../lib/modules/ingestion/publication'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
 import { currentPosting } from '../lib/modules/ingestion/window'
 import { navigateSource } from '../lib/modules/ingestion/browser'
@@ -8,7 +9,8 @@ import { navigateSource } from '../lib/modules/ingestion/browser'
  *
  * Uses the GraphQL API at api-higher.gs.com.
  * Verify dates against individual detail pages.
- * Detail pages at higher.gs.com/roles/{sourceId} have salary but no date.
+ * Detail pages at higher.gs.com/roles/{sourceId} have salary but usually no date.
+ * Those jobs are saved with the day they were first seen.
  *
  * Usage: pnpm exec tsx scripts/scrape-goldmansachs-jobs.ts
  */
@@ -100,11 +102,15 @@ async function scrapeGoldmanSachsJobs() {
     await sleep(5000)
 
 
-    const collectedJobs: DbJob[] = []
+    let collected = 0
+    let upsertedCount = 0
+    const deadline = Date.now() + 510_000
     const seenIds = new Set<string>()
 
     for (let pageNum = 0; pageNum < CONFIG.maxPages; pageNum++) {
         console.log(`📄 Page ${pageNum + 1}...`)
+        const collectedJobs: DbJob[] = []
+        let stop = false
 
         const variables = {
             searchQueryInput: {
@@ -151,25 +157,33 @@ async function scrapeGoldmanSachsJobs() {
 
                 // Filter to US only
                 if (loc?.country && !loc.country.includes('United States')) continue
+                if (!routeRole(role.jobTitle, role.division || '')) continue
+                if (Date.now() >= deadline) {
+                    noteSourceFailure('Goldman Sachs stopped at its time limit')
+                    stop = true
+                    break
+                }
 
                 const url = 'https://higher.gs.com/roles/' + encodeURIComponent(sourceId)
                 const detail = await context.newPage()
-                let posting
+                let posting: ReturnType<typeof roleDetail> = null
                 try {
                     await navigateSource(detail, url, { waitUntil: 'domcontentloaded', timeout: 20000 })
                     await detail.locator('body').waitFor()
                     await detail.waitForFunction(() => document.body?.innerText.length > 800, null, {timeout: 6000})
                     const body = await detail.locator('body').innerText()
-                    posting = publicationDetail(await detail.content(), role.jobTitle, body)
+                    posting = roleDetail(await detail.content(), role.jobTitle, body)
                     if (posting && !posting.descriptionHtml) {
                         posting.descriptionHtml = body.split(/\nOpportunity Overview\s*\n/i)[1] || ''
                     }
+                } catch {
+                    // One unreadable page should not end the run.
                 } finally { await detail.close() }
-                if (!posting?.postedDate || !posting.descriptionHtml || !sameTitle(posting.title, role.jobTitle)) {
-                    noteSourceFailure('Goldman Sachs missing verified detail or date')
+                if (!posting?.descriptionHtml || !sameTitle(posting.title, role.jobTitle)) {
+                    noteSourceFailure('Goldman Sachs missing verified detail')
                     continue
                 }
-                if (!currentPosting(posting.postedDate)) continue
+                if (posting.postedDate && !currentPosting(posting.postedDate)) continue
                 const job: DbJob = {
                     company_id: company.id,
                     external_job_id: `gs_${sourceId}`,
@@ -178,7 +192,8 @@ async function scrapeGoldmanSachsJobs() {
                     location_type: determineLocationType(location),
                     department: normalizeDepartment(role.division || 'General', role.jobTitle),
                     employment_type: determineEmploymentType(role.jobTitle),
-                    posted_date: posting.postedDate,
+                    posted_date: posting.postedDate || new Date().toISOString().slice(0, 10),
+                    sourceDateProvenance: posting.postedDate ? 'source' : 'first_seen',
                     description: cleanHtml(posting.descriptionHtml),
                     summary: `${role.jobTitle} at Goldman Sachs - ${location}`.slice(0, 250),
                     required_qualifications: [],
@@ -193,24 +208,24 @@ async function scrapeGoldmanSachsJobs() {
                 collectedJobs.push(job)
                 added++
             }
-            console.log(`   ✅ ${added} US jobs (${collectedJobs.length} total)`)
+            collected += added
+            console.log(`   ✅ ${added} US jobs (${collected} total)`)
 
         } catch (err) {
             noteSourceFailure('Goldman Sachs listing or detail incomplete')
             console.error(`   ❌ Error:`, err)
-            break
+            stop = true
         }
+        // Save each page so a later failure cannot lose it.
+        if (collectedJobs.length) upsertedCount += await upsertJobsBatch(collectedJobs)
+        if (stop) break
 
         await sleep(randomDelay(500, 1200))
     }
 
-    console.log(`\n📊 Total: ${collectedJobs.length} jobs`)
-    if (collectedJobs.length === 0) { console.log('⚠️  No jobs found.'); return }
-
-    console.log(`\n🗄️  Upserting ${collectedJobs.length} jobs...`)
-    const upsertedCount = await upsertJobsBatch(collectedJobs)
+    if (!collected) { console.log('⚠️  No jobs found.'); return }
     const dbCount = await getCompanyJobCount(company.id)
-    logSummary(CONFIG.companyName, collectedJobs.length, upsertedCount, dbCount,
+    logSummary(CONFIG.companyName, collected, upsertedCount, dbCount,
         company.careers_url || 'https://higher.gs.com/')
     } finally {
         await browser.close()
