@@ -173,3 +173,35 @@ it('keeps infrastructure program management and specialized engineering roles', 
   expect(routeRole('AI Security Engineer')?.category).toBe('Cybersecurity')
   expect(routeRole('Principal Accounting Manager, AWS Infrastructure & Supply Chain')).toBeNull()
 })
+
+it.each([
+  ['Systems Engineer', 'Cloud & Infrastructure'],
+  ['Senior Linux Systems Engineer', 'Cloud & Infrastructure'],
+  ['Data Center Engineering Operations Technician', 'Cloud & Infrastructure'],
+  ['Member of Technical Staff', 'Software Engineering'],
+  ['Kernel Engineer', 'Software Engineering'],
+  ['Enterprise Architect', 'Software Engineering'],
+  ['Security Researcher', 'Cybersecurity'],
+  ['Threat Intelligence Analyst', 'Cybersecurity'],
+  ['Senior Physical Design Engineer', 'Hardware & Embedded'],
+  ['RF Engineer', 'Hardware & Embedded'],
+  ['Controls Engineer', 'Hardware & Embedded'],
+  ['AI Architect', 'AI & Machine Learning'],
+  ['Quantitative Researcher', 'Data & Analytics'],
+  ['Senior Business Analyst', 'Data & Analytics'],
+  ['Solutions Consultant', 'Solutions Engineering'],
+  ['Technical Account Manager', 'Solutions Engineering'],
+  ['Integration Engineer', 'Solutions Engineering'],
+])('keeps the common technical title %s', (title, category) => {
+  expect(routeRole(title)?.category).toBe(category)
+})
+
+it.each(['Program Manager, AI Consultant Network', 'Construction Manager', 'Mechanical Engineer', 'Structural Engineer',
+  'Business Development, AI Architect Programs', 'HR Generalist', 'Recruiting Coordinator', 'Legal Counsel', 'Financial Analyst',
+  'Policy Analyst', 'Store Associate'])('still leaves out %s', title => {
+  expect(routeRole(title)).toBeNull()
+})
+
+it('reads the team from an engineering manager posting', () => {
+  expect(routeRole('Engineering Manager', '', 'Lead distributed systems teams')?.category).toBe('Software Engineering')
+})
