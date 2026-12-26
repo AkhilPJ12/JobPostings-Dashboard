@@ -236,12 +236,16 @@ async function scrapeStaplesJobs() {
                 const sourcePostedDate = d.datePosted
                     ? /^\d{4}-\d{2}-\d{2}$/.test(d.datePosted) ? d.datePosted : parseSlashDate(d.datePosted)
                     : null
-                if (!sourcePostedDate) noDate++
-                if (sourcePostedDate && !isWithinDaysOrFuture(sourcePostedDate, CONFIG.dateWindowDays)) {
+                if (!sourcePostedDate) {
+                    noDate++
+                    noteSourceFailure('Staples detail lacks a posting date')
+                    continue
+                }
+                if (!isWithinDaysOrFuture(sourcePostedDate, CONFIG.dateWindowDays)) {
                     dateSkipped++
                     continue
                 }
-                const postedDate = sourcePostedDate || new Date().toISOString().slice(0, 10)
+                const postedDate = sourcePostedDate
 
                 const title = d.title || batch[k].title
                 const fullText = [title, d.location, d.description, d.pay].filter(Boolean).join('\n')
@@ -259,7 +263,7 @@ async function scrapeStaplesJobs() {
                     department: normalizeDepartment(d.category || 'General', title),
                     employment_type: determineEmploymentType(title),
                     posted_date: postedDate,
-                    sourceDateProvenance: sourcePostedDate ? 'source' : 'first_seen',
+                    sourceDateProvenance: 'source',
                     description: d.description || '',
                     summary: `${title} at Staples - ${loc}`.slice(0, 250),
                     required_qualifications: d.required,

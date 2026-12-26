@@ -39,6 +39,22 @@ describe('FilterSidebar', () => {
         expect(screen.getByRole('button', { name: /Apply \(/i })).toBeInTheDocument()
     })
 
+    it('leaves out sections with no known value and keeps a selected one', () => {
+        const unknown = [{ value: 'Unknown', count: 9 }]
+        const facets = { companies: [], departments: [], employmentTypes: [{ value: 'Full-time', count: 3 }],
+            visaSponsorship: unknown, securityClearance: unknown }
+        const { rerender } = render(<FilterSidebar filters={defaultFilters} onFiltersChange={mockOnFiltersChange}
+            isOpen onClose={jest.fn()} jobs={[]} resultCount={9} facets={facets} />)
+        expect(screen.getByText('Employment Type')).toBeInTheDocument()
+        expect(screen.queryByText('Visa Sponsorship')).not.toBeInTheDocument()
+        expect(screen.queryByText('Security Clearance')).not.toBeInTheDocument()
+        expect(screen.getAllByText('Last 14 days')).toHaveLength(1)
+        rerender(<FilterSidebar filters={{ ...defaultFilters, visaSponsorship: ['Unknown'], datePosted: '14days' }}
+            onFiltersChange={mockOnFiltersChange} isOpen onClose={jest.fn()} jobs={[]} resultCount={9} facets={facets} />)
+        expect(screen.getByRole('button', { name: /^Unknown\s*9$/ })).toBeInTheDocument()
+        expect(screen.getByRole('radio', { name: 'Last 14 days', hidden: true })).toBeChecked()
+    })
+
     it('should display active filter count', () => {
         renderSidebar({
             ...defaultFilters,

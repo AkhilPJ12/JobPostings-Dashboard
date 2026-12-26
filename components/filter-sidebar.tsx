@@ -207,6 +207,12 @@ export function FilterSidebar({
     return result.length
   }, [jobs, localFilters, facets, resultCount])
 
+  // Both values cover the whole 14-day window. Old links may still carry "14days".
+  const datePosted = localFilters.datePosted === "14days" ? "all" : localFilters.datePosted
+  // Without a known value there is nothing to choose, so leave the section out.
+  const hasChoice = (counts: Record<string, number>, selected: string[]) =>
+    !facets || selected.length > 0 || Object.entries(counts).some(([value, count]) => value !== "Unknown" && count > 0)
+
   if (!visible && !isOpen) return null
 
   return (
@@ -384,7 +390,6 @@ export function FilterSidebar({
               {[
                 { value: "today", label: "Today" },
                 { value: "7days", label: "Last 7 days" },
-                { value: "14days", label: "Last 14 days" },
                 { value: "all", label: "Last 14 days" },
               ].map(option => (
                 <label
@@ -392,20 +397,20 @@ export function FilterSidebar({
                   className="flex items-center gap-3 cursor-pointer hover:bg-muted/60 p-2.5 rounded-lg transition-colors group"
                 >
                   <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-                    localFilters.datePosted === option.value ? "border-primary" : "border-border/60 group-hover:border-primary/40"
+                    datePosted === option.value ? "border-primary" : "border-border/60 group-hover:border-primary/40"
                   }`}>
-                    {localFilters.datePosted === option.value && (
+                    {datePosted === option.value && (
                       <div className="w-2.5 h-2.5 rounded-full bg-primary" />
                     )}
                   </div>
                   <input
                     type="radio"
                     name="datePosted"
-                    checked={localFilters.datePosted === option.value}
+                    checked={datePosted === option.value}
                     onChange={() => setLocalFilters({ ...localFilters, datePosted: option.value })}
                     className="hidden"
                   />
-                  <span className={`text-sm ${localFilters.datePosted === option.value ? "text-foreground font-medium" : "text-muted-foreground"}`}>
+                  <span className={`text-sm ${datePosted === option.value ? "text-foreground font-medium" : "text-muted-foreground"}`}>
                     {option.label}
                   </span>
                 </label>
@@ -414,6 +419,7 @@ export function FilterSidebar({
           </div>
 
           {/* Employment Type */}
+          {hasChoice(employmentCounts, localFilters.employmentTypes) && (
           <div className="space-y-3">
             <label className="text-sm font-medium text-foreground">Employment Type</label>
             <div className="space-y-1.5">
@@ -442,12 +448,14 @@ export function FilterSidebar({
               ))}
             </div>
           </div>
+          )}
 
           {/* Visa Sponsorship */}
+          {hasChoice(visaCounts, localFilters.visaSponsorship) && (
           <div className="space-y-3">
             <label className="text-sm font-medium text-foreground">Visa Sponsorship</label>
             <div className="grid grid-cols-3 gap-2">
-              {["Yes", "No", "N/A"].map(value => {
+              {["Yes", "No", "Unknown"].map(value => {
                 const isSelected = localFilters.visaSponsorship.includes(value)
                 return (
                   <button
@@ -469,12 +477,14 @@ export function FilterSidebar({
               })}
             </div>
           </div>
+          )}
 
           {/* Security Clearance */}
+          {hasChoice(clearanceCounts, localFilters.securityClearance) && (
           <div className="space-y-3">
             <label className="text-sm font-medium text-foreground">Security Clearance</label>
             <div className="grid grid-cols-3 gap-2">
-              {["Yes", "No", "N/A"].map(value => {
+              {["Yes", "No", "Unknown"].map(value => {
                 const isSelected = localFilters.securityClearance.includes(value)
                 return (
                   <button
@@ -496,6 +506,7 @@ export function FilterSidebar({
               })}
             </div>
           </div>
+          )}
         </div>
 
         {/* Footer */}

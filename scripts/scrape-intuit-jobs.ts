@@ -1,5 +1,8 @@
-import { detailLocation } from '../lib/modules/ingestion/location'
+import { noteSourceFailure } from '../lib/modules/ingestion/health'
+import { sameTitle } from '../lib/modules/ingestion/details'
+import { detailLocation, intuitLocation } from '../lib/modules/ingestion/location'
 import { parseJobPosting } from '../lib/modules/ingestion/adapters/job-posting'
+import { routeRole } from '../lib/modules/ingestion/domains'
 import { currentPosting } from '../lib/modules/ingestion/window'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 /**
@@ -19,7 +22,7 @@ import {
     DbJob, getCompany, upsertJobsBatch, getCompanyJobCount, logSummary,
     extractPayRange,
     detectSecurityClearance, detectH1BSponsorship,
-    determineLocationType, determineEmploymentType,
+    cleanHtml, determineLocationType, determineEmploymentType,
     normalizeDepartment,
     sleep, randomDelay, withScraperRun,
 } from './scraper-utils'
@@ -28,6 +31,8 @@ const CONFIG = {
     companyName: 'Intuit',
     maxPages: 15,
     detailConcurrency: 4,
+    // Stop reading details before the orchestrator's ten-minute limit.
+    timeBudgetMs: 510_000,
 }
 
 type ListJob = { url: string; title: string; location: string }
@@ -41,23 +46,34 @@ type DetailData = {
     description: string
     required: string[]
     preferred: string[]
+    employmentType: string
 }
 
-async function fetchIntuitDetail(context: BrowserContext, jobUrl: string): Promise<DetailData | null> {
+/** Returns 'old' for a posting outside the browse window. */
+async function fetchIntuitDetail(context: BrowserContext, jobUrl: string): Promise<DetailData | 'old' | null> {
+    // The date is in the plain HTML. Most listed jobs are old, so check it before rendering the page.
+    const html = await context.request.get(jobUrl, { timeout: 15000 })
+        .then(response => response.ok() ? response.text() : '').catch(() => '')
+    const listed = parseJobPosting(html)?.postedDate
+    if (listed && !currentPosting(listed)) return 'old'
     const page = await context.newPage()
     try {
         await navigateSource(page, jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 })
-        await sleep(randomDelay(2000, 4000))
-
+        await page.waitForFunction(() => /job id/i.test(document.body?.innerText || '') &&
+            document.querySelector('script[type="application/ld+json"]'), null, { timeout: 8000 }).catch(() => undefined)
         const posting = parseJobPosting(await page.content())
-        if (!posting?.postedDate || !currentPosting(posting.postedDate)) return null
+        if (!posting?.postedDate) {
+            noteSourceFailure('Intuit missing posting date')
+            return null
+        }
+        if (!currentPosting(posting.postedDate)) return 'old'
         const detail = await page.evaluate(() => {
             const body = document.body.innerText || ''
             const titleEl = document.querySelector('h1')
             const title = titleEl?.textContent?.trim() || ''
 
             const catMatch = body.match(/Category\s*([^\n]+)/i)
-            const location = document.querySelector('main span.location')?.textContent?.trim() || ''
+
             const idMatch = body.match(/Job ID\s*(\d+)/i)
 
             // Find description — everything between "Apply Now" block and "Qualifications" or end
@@ -87,7 +103,7 @@ async function fetchIntuitDetail(context: BrowserContext, jobUrl: string): Promi
 
             return {
                 title,
-                location,
+                body,
                 category: catMatch?.[1]?.trim() || '',
                 jobId: idMatch?.[1] || '',
                 description: desc,
@@ -95,9 +111,20 @@ async function fetchIntuitDetail(context: BrowserContext, jobUrl: string): Promi
                 preferred,
             }
         })
-        if (detail.title.trim().toLowerCase() !== posting.title.toLowerCase()) return null
-        return { ...detail, postedDate: posting.postedDate, location: detailLocation(detail.location, posting.location) }
+        if (!sameTitle(detail.title, posting.title)) {
+            noteSourceFailure('Intuit posting title mismatch')
+            return null
+        }
+        const description = cleanHtml(posting.descriptionHtml || '')
+        if (description.length > detail.description.length) detail.description = description
+        if (detail.description.length < 300) {
+            noteSourceFailure('Intuit description incomplete')
+            return null
+        }
+        const { body, ...fields } = detail
+        return { ...fields, employmentType: posting.employmentType, postedDate: posting.postedDate, location: intuitLocation(body, posting.location) }
     } catch {
+        noteSourceFailure('Intuit detail unavailable')
         return null
     } finally {
         await page.close()
@@ -121,6 +148,7 @@ async function collectJobLinksFromPage(page: Page): Promise<ListJob[]> {
 }
 
 async function scrapeIntuitJobs() {
+    const deadline = Date.now() + CONFIG.timeBudgetMs
     console.log(`🚀 Intuit Jobs Scraper`)
     console.log(`📅 Checking JSON-LD publication dates`)
     console.log(`📄 Scraping ${CONFIG.maxPages} pages sorted by Date Posted\n`)
@@ -142,7 +170,8 @@ async function scrapeIntuitJobs() {
         console.log('\n📋 Phase 1: Collecting job URLs...')
         const page = await context.newPage()
         await navigateSource(page, careerUrl, { waitUntil: 'domcontentloaded', timeout: 90000 })
-        await sleep(10000)
+        await page.waitForFunction(() => Array.from(document.querySelectorAll('a')).some(a => a.href.includes('/job/')),
+            null, { timeout: 20000 })
 
         // Sort by Date Posted
         console.log('🔄 Sorting by Date Posted...')
@@ -154,7 +183,7 @@ async function scrapeIntuitJobs() {
         })
         await sleep(5000)
 
-        const allJobLinks: ListJob[] = []
+        const listed: ListJob[] = []
         const seenUrls = new Set<string>()
 
         for (let pageNum = 1; pageNum <= CONFIG.maxPages; pageNum++) {
@@ -165,13 +194,14 @@ async function scrapeIntuitJobs() {
             for (const j of jobs) {
                 if (!seenUrls.has(j.url)) {
                     seenUrls.add(j.url)
-                    allJobLinks.push(j)
+                    listed.push(j)
                     added++
                 }
             }
-            console.log(`   ✅ ${added} new (${allJobLinks.length} total)`)
+            console.log(`   ✅ ${added} new (${listed.length} total)`)
 
             if (added === 0) {
+                noteSourceFailure('Intuit repeated or empty results page')
                 console.log('   📭 No new jobs. Stopping.')
                 break
             }
@@ -193,7 +223,10 @@ async function scrapeIntuitJobs() {
         }
 
         await page.close()
-        console.log(`\n📋 ${allJobLinks.length} job URLs collected. Fetching details...`)
+        // Do not open pages for roles that no category could accept.
+        const allJobLinks = listed.filter(job =>
+            routeRole(job.title) || /analyst|manager|scientist|consultant|architect|engineer/i.test(job.title))
+        console.log(`\n📋 ${allJobLinks.length} of ${listed.length} job URLs collected. Fetching details...`)
 
         if (allJobLinks.length === 0) {
             console.log('⚠️  No jobs found.')
@@ -202,19 +235,21 @@ async function scrapeIntuitJobs() {
 
         // Phase 2: Fetch detail pages
 
-        const collectedJobs: DbJob[] = []
+        const savedIds = new Set<string>()
+        let upsertedCount = 0
 
         for (let i = 0; i < allJobLinks.length; i += CONFIG.detailConcurrency) {
             const batch = allJobLinks.slice(i, i + CONFIG.detailConcurrency)
             console.log(`🔍 Details ${i + 1}–${Math.min(i + CONFIG.detailConcurrency, allJobLinks.length)} / ${allJobLinks.length}`)
 
+            const collectedJobs: DbJob[] = []
             const details = await Promise.all(
                 batch.map(j => fetchIntuitDetail(context, j.url))
             )
 
             for (let k = 0; k < batch.length; k++) {
                 const d = details[k]
-                if (!d) continue
+                if (!d || d === 'old') continue
                 const listJob = batch[k]
                 const title = d?.title || listJob.title
                 const location = detailLocation(d.location, listJob.location)
@@ -236,29 +271,29 @@ async function scrapeIntuitJobs() {
                     pay_range: extractPayRange(fullText),
                     security_clearance: detectSecurityClearance(fullText),
                     h1b_sponsorship: detectH1BSponsorship(fullText),
+                    sourceHints: { employmentType: d.employmentType },
                     job_url: listJob.url,
                     is_active: true,
                 }
+                // The same job can appear under different URLs.
+                if (savedIds.has(job.external_job_id)) continue
+                savedIds.add(job.external_job_id)
                 collectedJobs.push(job)
+            }
+
+            // Save each batch, so a slow or interrupted run keeps its results.
+            if (collectedJobs.length) upsertedCount += await upsertJobsBatch(collectedJobs)
+
+            if (Date.now() > deadline) {
+                noteSourceFailure('Intuit detail time limit reached')
+                break
             }
 
             await sleep(randomDelay(300, 800))
         }
 
-        // Deduplicate by external_job_id (same job can appear with different URLs)
-        const uniqueJobs = new Map<string, DbJob>()
-        for (const job of collectedJobs) {
-            if (!uniqueJobs.has(job.external_job_id)) {
-                uniqueJobs.set(job.external_job_id, job)
-            }
-        }
-        const dedupedJobs = Array.from(uniqueJobs.values())
-        console.log(`\n📊 Total jobs collected: ${collectedJobs.length} (${dedupedJobs.length} unique)`)
-
-        console.log(`\n🗄️  Upserting ${dedupedJobs.length} jobs...`)
-        const upsertedCount = await upsertJobsBatch(dedupedJobs)
         const dbCount = await getCompanyJobCount(company.id)
-        logSummary(CONFIG.companyName, collectedJobs.length, upsertedCount, dbCount, careerUrl)
+        logSummary(CONFIG.companyName, savedIds.size, upsertedCount, dbCount, careerUrl)
 
     } finally {
         await browser.close()

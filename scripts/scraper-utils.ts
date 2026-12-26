@@ -221,6 +221,20 @@ export function isUSA(countryCode: string): boolean {
     return USA_LOCATION_PATTERNS.has(normalized)
 }
 
+const FOREIGN_COUNTRIES = new Set(['india', 'germany', 'canada', 'israel', 'mexico', 'united kingdom', 'uk', 'ireland',
+    'france', 'spain', 'italy', 'poland', 'netherlands', 'sweden', 'switzerland', 'japan', 'china', 'south korea', 'korea',
+    'singapore', 'australia', 'brazil', 'argentina', 'colombia', 'costa rica', 'philippines', 'taiwan', 'malaysia',
+    'romania', 'czech republic', 'czechia', 'hungary', 'portugal', 'belgium', 'austria', 'denmark', 'norway', 'finland',
+    'united arab emirates', 'saudi arabia', 'south africa', 'egypt', 'turkey', 'vietnam', 'thailand', 'indonesia', 'tbilisi'])
+
+// Country codes that are also state codes, next to a large city in that country.
+const FOREIGN_CITY_CODE = new RegExp([
+    '\\b(?:bangalore|bengaluru|hyderabad|pune|chennai|mumbai|new delhi|noida|gurgaon|gurugram|kolkata)\\b.*\\bIN\\b',
+    '\\b(?:berlin|munich|m[uü]nchen|hamburg|frankfurt|stuttgart|cologne)\\b.*\\bDE\\b',
+    '\\b(?:toronto|vancouver|montreal|ottawa|calgary|waterloo|markham)\\b.*\\bCA\\b',
+    '\\b(?:tel[ -]aviv|haifa|jerusalem|herzliya|yokneam|ra\'?anana)\\b.*\\bIL\\b',
+].join('|'), 'i')
+
 /**
  * Check if a location string contains a US location.
  * Handles formats like "San Francisco, CA", "New York, NY, USA", "United States", etc.
@@ -228,6 +242,11 @@ export function isUSA(countryCode: string): boolean {
 export function isUSLocation(location: string): boolean {
     if (!location) return false
     const upper = location.toUpperCase().trim()
+
+    // A country or a city outside the US can end in a US state code or name.
+    const last = location.split(/[,;]| - /).pop()!.trim().toLowerCase()
+    const named = upper.includes('UNITED STATES') || /\bUSA?\b|U\.S\./.test(location)
+    if (!named && (FOREIGN_COUNTRIES.has(last) || FOREIGN_CITY_CODE.test(location))) return false
 
     // Direct country match
     if (USA_LOCATION_PATTERNS.has(location.trim())) return true
@@ -542,18 +561,32 @@ let activeScrapeCounters: {
     rejectedIds: Set<string>
 } | null = null
 
+/** Date jobs without a publication date by the day this project first saw them.
+ * Identities outlive deleted rows, so a long-open job cannot return as new.
+ */
+async function withFirstSeenDates(jobs: DbJob[], today: string): Promise<DbJob[]> {
+    const undated = jobs.filter(job => job.sourceDateProvenance === 'first_seen').map(job => job.external_job_id)
+    const seen = new Map<string, string>()
+    for (let i = 0; i < undated.length; i += 100) {
+        const { data, error } = await supabase.from('job_source_identities')
+            .select('external_job_id, first_seen_at').in('external_job_id', undated.slice(i, i + 100))
+        if (error) throw new Error(`Could not load first-seen dates: ${error.message}`)
+        for (const row of data || []) seen.set(row.external_job_id, row.first_seen_at.slice(0, 10))
+    }
+    return jobs.map(job => job.sourceDateProvenance === 'first_seen'
+        ? { ...job, posted_date: seen.get(job.external_job_id) || today } : job)
+}
+
 export async function upsertJobsBatch(
     jobs: DbJob[],
     batchSize = 50,
-    preservePostedDate = false,
 ): Promise<number> {
     // Bound trigger work per transaction even when an adapter requests larger batches.
     if (!Number.isInteger(batchSize) || batchSize < 1) throw new Error('Invalid batch size')
     const counters = activeScrapeCounters
     const window = postingWindow()
-    jobs = jobs.flatMap(job => {
-        if (preservePostedDate || job.sourceDateProvenance === 'first_seen' ||
-            !currentPosting(job.posted_date, job.end_date, window)) {
+    jobs = (await withFirstSeenDates(jobs, window.today)).flatMap(job => {
+        if (!currentPosting(job.posted_date, job.end_date, window)) {
             counters?.rejectedIds.add(job.external_job_id)
             return []
         }
@@ -671,11 +704,11 @@ export function logSummary(companyName: string, collected: number, upserted: num
 // ─── Job Lifecycle Cleanup ───────────────────────────────────────────────────
 
 /** Delete expired postings, including inactive rows. Preserve source identities.
- * Quarantine records with missing or unverified dates instead of treating discovery as publication.
+ * Quarantine records with missing or unverified dates. First-seen dates are labelled as such and kept.
  */
 export async function cleanupOldJobs(): Promise<number> {
     const { first, today } = postingWindow()
-    const invalid = `posted_date.gt.${today},posted_date.is.null,date_provenance.neq.source,date_provenance.is.null,end_date.lt.${today}`
+    const invalid = `posted_date.gt.${today},posted_date.is.null,date_provenance.eq.legacy_unknown,date_provenance.is.null,end_date.lt.${today}`
     let deleted = 0
     for (const expired of [true, false]) {
         while (true) {

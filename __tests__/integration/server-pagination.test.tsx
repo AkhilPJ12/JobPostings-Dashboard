@@ -23,6 +23,21 @@ describe('server paged dashboard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }))
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/?q=engineer&page=3', { scroll: false }))
   })
+  it('offers a quick filter only when it can return a job, or is active', () => {
+    const page = { jobs: [], total: 0, page: 1, pageSize: 20 }
+    const show = (query: object, visa: number) => render(<JobDashboard initialPagedJobs={page}
+      initialQuery={JobSearchQuerySchema.parse(query)} initialFacets={{ ...facets,
+        employmentTypes: [{ value: 'Unknown', count: 4 }], securityClearance: [],
+        visaSponsorship: [{ value: 'Yes', count: visa }] }} />)
+    const first = show({}, 2)
+    expect(screen.getByRole('button', { name: 'Remote' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Visa sponsorship' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Full-time' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Security clearance' })).not.toBeInTheDocument()
+    first.unmount()
+    show({ visaSponsorship: ['Yes'] }, 0)
+    expect(screen.getByRole('button', { name: 'Visa sponsorship', pressed: true })).toBeInTheDocument()
+  })
   it('round-trips search params including repeated filters', () => {
     const query = parseSearchParams(new URLSearchParams('q=engineer&company=Amazon&company=OpenAI&page=2'))
     expect(query.companies).toEqual(['Amazon', 'OpenAI'])

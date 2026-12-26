@@ -1,6 +1,6 @@
 const rpc = jest.fn()
 jest.mock('@/lib/supabase', () => ({ supabase: { rpc: (...args: unknown[]) => rpc(...args) } }))
-import { getJobDetailRecord, searchJobSummaries, searchJobs } from '@/lib/modules/jobs/repository'
+import { getJobFacets, getJobDetailRecord, searchJobSummaries, searchJobs } from '@/lib/modules/jobs/repository'
 
 const row = {
   id: 5, external_job_id: 'source_5', title: 'Engineer', company: 'Example',
@@ -28,6 +28,18 @@ describe('job read projections', () => {
     const result = await searchJobs()
     expect(result.jobs[0].locationType).toBe('Unknown')
     expect(result.jobs[0].payRange).toBe('Unknown')
+  })
+  it('repeats a read once after a timeout or a lost connection', async () => {
+    const page = { data: { jobs: [], total: 0, page: 1, pageSize: 20 }, error: null }
+    rpc.mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'canceling statement' } })
+      .mockResolvedValueOnce(page)
+    await expect(searchJobSummaries()).resolves.toMatchObject({ total: 0 })
+    rpc.mockReset().mockResolvedValue({ data: null, error: { message: 'TypeError: fetch failed' } })
+    await expect(getJobFacets()).rejects.toMatchObject({ message: 'TypeError: fetch failed' })
+    expect(rpc).toHaveBeenCalledTimes(2)
+    rpc.mockReset().mockResolvedValue({ data: null, error: { code: '42883', message: 'no function' } })
+    await expect(searchJobSummaries()).rejects.toMatchObject({ code: '42883' })
+    expect(rpc).toHaveBeenCalledTimes(1)
   })
   it('fetches source description only on detail', async () => {
     rpc.mockResolvedValue({ data: { ...row, description: 'Original posting text', required_qualifications: ['TypeScript'] }, error: null })

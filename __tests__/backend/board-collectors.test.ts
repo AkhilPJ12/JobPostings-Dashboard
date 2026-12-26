@@ -206,14 +206,16 @@ it('requires a verified employer date and prefers the job-specific location', as
   const result = await collectBoard('SpaceX', 1, true, replies({ jobs }))
   expect(result.jobs.map(j => j.location)).toEqual(['Starbase, TX', 'Austin, Texas'])
 })
-it('reads Lever dates and caps samples without treating discovery as publication', async () => {
+it('reads Lever dates and caps samples and labels undated jobs as first seen', async () => {
   const many = Array(4).fill(lever)
   const result = await collectBoard('Palantir', 1, true, leverReply(many, today, 'Full details'))
   expect(result.details).toBe(3)
   expect(result.jobs[0].description).toBe('Full details')
   expect((await collectBoard('Palantir', 1, false, leverReply([lever], '2000-01-01'))).jobs).toEqual([])
-  expect((await collectBoard('Palantir', 1, false, leverReply([lever], ''))).jobs).toEqual([])
-  expect(getSourceFailures()).toContain('Missing or mismatched Lever publication evidence')
+  expect((await collectBoard('Palantir', 1, false, leverReply([lever], ''))).jobs)
+    .toEqual([expect.objectContaining({ posted_date: today, sourceDateProvenance: 'first_seen' })])
+  expect((await collectBoard('Palantir', 1, false, leverReply([{ ...lever, text: 'Staff Software Engineer' }]))).jobs).toEqual([])
+  expect(getSourceFailures()).toContain('Lever detail does not match its listing')
   await expect(collectBoard('Palantir', 1, false, replies([{...lever, hostedUrl: url}])))
     .rejects.toThrow('Unexpected Lever')
   const unavailable = replies().mockResolvedValueOnce({ ok: true, json: async () => [lever] })
@@ -227,4 +229,36 @@ it('merges separate public Oracle qualifications and responsibilities', async ()
   expect(jobs[0].description).toContain('TypeScript')
   expect(jobs[0].description).toContain('Build software')
   expect(jobs[0].end_date).toBe(today)
+})
+
+it('keeps the jobs it read before a company stops answering', async () => {
+  const page = { total: 40, jobPostings: [row, ...Array.from({ length: 19 }, (_, i) =>
+    ({ title: 'Legal Counsel', externalPath: '/job/Texas/' + i }))] }
+  const answers = replies(page, { jobPostingInfo: { ...detail.jobPostingInfo, timeType: 'Full time', remoteType: 'Hybrid' } })
+  const api = jest.fn(async () => answers.mock.calls.length < 2 ? answers() : { ok: false, status: 503 }) as jest.Mock
+  const { jobs } = await collectBoard('Visa', 1, false, api)
+  expect(jobs).toEqual([expect.objectContaining({ sourceHints: { employmentType: 'Full time' },
+    structuredSourceFields: { department: null, location_type: 'Hybrid' } })])
+  expect(getSourceFailures()).toContain('Visa HTTP 503')
+  await expect(collectBoard('Visa', 1, false, replies().mockResolvedValue({ ok: false, status: 503 }))).rejects.toThrow('503')
+})
+it('retains the first Workday total even when later pages report zero', async () => {
+  const page = (offset: number) => ({
+    total: offset === 0 ? 41 : 0,
+    jobPostings: Array.from({length: offset === 40 ? 1 : 20}, (_,i) => ({
+      title: 'Legal Counsel', externalPath: '/job/Texas/' + (offset+i),
+    })),
+  })
+  const api = replies(page(0),page(20),page(40))
+  expect((await collectBoard('Visa',1,false,api)).fetched).toBe(41)
+  expect(api.mock.calls.map(([, req]) => JSON.parse(req.body).offset)).toEqual([0,20,40])
+  expect(JSON.parse(api.mock.calls[0][1].body).appliedFacets.locationCountry).toHaveLength(1)
+})
+
+it('queries the Salesforce US facet and verifies the country again on the posting', async () => {
+  const api = replies(wd, {jobPostingInfo: {...detail.jobPostingInfo, country: {descriptor: 'Canada'}}})
+  expect((await collectBoard('Salesforce', 1, false, api)).jobs).toEqual([])
+  const facets = JSON.parse(api.mock.calls[0][1].body).appliedFacets
+  expect(facets['CF_-_REC_-_LRV_-_Job_Posting_Anchor_-_Country_from_Job_Posting_Location_Extended'])
+    .toEqual(['bc33aa3152ec42d4995f4791a106ed09'])
 })

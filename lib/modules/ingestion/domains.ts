@@ -64,6 +64,48 @@ const rules: Rule[] = [
     'Supply Chain Operations',
   ],
 ]
+// Common technical titles that name no specialty the rules above know. They are
+// checked last, so they never change the category of a more specific title.
+const broadRules: Rule[] = [
+  [
+    'Cybersecurity',
+    /\b(security research\w*|(?:network|cloud|product|platform|app|ai) (?:and app )?security\b.*\b(?:architect|engineer|specialist|consultant|manager)|incident respon(?:se|der)|threat (?:analy\w*|intel\w*|hunt\w*|detection|investigator)|vulnerability|digital forensics)\b/i,
+    'Security Operations',
+  ],
+  [
+    'Hardware & Embedded',
+    /\b(?:rtl|soc|dft|sram|analog|digital ic|mixed[- ]signal|physical design|power integrity|gpu|dram|rf|wireless|antenna|optics|satellite|circuit|semiconductor)\b.*\b(?:engineer|architect)\b|\b(?:hw dev|controls?(?: systems?)?|automation controls?) engineer\b/i,
+    'Hardware Design',
+  ],
+  [
+    'AI & Machine Learning',
+    /\b(?:ai|ml|aiml|machine intelligence)\b.*\b(?:architect\w*|engineer\w*|consultant|analyst|resident)\b/i,
+    'ML Engineering',
+  ],
+  [
+    'Data & Analytics',
+    /\b(business analyst|business intel engineer|quant(?:itative)? (?:research\w*|develop\w*|analyst|model\w*|trad\w*|strateg\w*)|databricks engineer|(?:advanced|decision|product|marketing) analytics|decision scientist)\b/i,
+    'Data Analytics',
+  ],
+  [
+    'Solutions Engineering',
+    /\b(solutions? consultant|technical (?:account manager|architect|consultant|support \w+|delivery consultant|marketing engineer)|tech support|escalation engineer|integration (?:engineer|consultant|architect)|implementation engineer|crm architect|salesforce\b.*\b(?:architect|engineer|consultant))\b/i,
+    'Implementation',
+  ],
+  [
+    'Cloud & Infrastructure',
+    /\b(systems? engineer|systems? engineering (?:manager|lead)|(?:linux|unix|windows|virtualization)\b.*\bengineer|network dev engineer|(?:infrastructure|network)\b.*\barchitect|data cent(?:er|re) (?:[\w-]+ ){1,3}technician)\b/i,
+    'Cloud Engineering',
+  ],
+  [
+    'Software Engineering',
+    /\b(member of technical staff|technical lead|(?:principal|staff|founding) engineer|(?:enterprise|technology|platform|systems?) architect|automation engineer|(?:kernel|performance|compiler|graphics|framework|release|build|tools|sys dev) engineer)\b/i,
+    'Software Development',
+  ],
+]
+// A technical word after one of these describes the team, not the job.
+const otherWork =
+  /\b(program manag\w*|project manag\w*|program analyst|business development|sales|marketing manager|partner|coordinator|financ\w*|tax|treasury|audit\w*|policy|sourcer|construction|manufacturing|facilities|chief engineer|mechanical|structural)\b/i
 const tags: [RegExp, string][] = [
   [/full[ -]?stack(?! analyst)/i, 'Full-stack'],
   [/front[ -]?end/i, 'Front-end'],
@@ -100,11 +142,11 @@ export function routeRole(title: string, department = '', description = '') {
   const match = (s: string) => rules.find(([, pattern]) => pattern.test(s))
   const science =
     /\b(applied|research) scientist\b/i.test(role) &&
-    /machine learning|neural networks|large language models|computer vision/i.test(description)
+    /machine learning|artificial intelligence|neural networks|(?:large )?language models|foundation models|computer vision|reinforcement learning|algorithms/i.test(description)
   const technicalProgram = /technical program manager/i.test(primary) &&
     /software|cloud|aws|engineering|data platform|infrastructure|machine learning/i.test(role + ' ' + description)
   const engineeringManager = /engineering manager/i.test(primary) &&
-    /software engineering|software engineers|software development/i.test(description)
+    /software (?:engineer\w*|develop\w*|systems?|teams?)|distributed systems|back[- ]?end|front[- ]?end|full[- ]?stack|microservices|cloud (?:services|infrastructure|platform)/i.test(description)
   const rule =
     match(primary) ??
     (science ? match('machine learning') : undefined) ??
@@ -117,7 +159,8 @@ export function routeRole(title: string, department = '', description = '') {
     (/^(?:(?:associate|senior|sr\.?|staff|lead|principal|junior) )?(?:engineer|architect|analyst|consultant|scientist)(?: [iv]+)?$/i.test(primary) &&
     /\b(build|develop|design|implement|maintain|forecast|analyze|manage)\w*\b/i.test(responsibilities)
       ? (match(responsibilities) ?? match(department))
-      : undefined)
+      : undefined) ??
+    (otherWork.test(primary) ? undefined : broadRules.find(([, pattern]) => pattern.test(role)))
   if (!rule) return null
   const [category, , fallback] = rule
   const domainTags = tags.filter(([re]) => re.test(role)).map(([, tag]) => tag)

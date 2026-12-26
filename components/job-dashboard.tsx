@@ -286,13 +286,19 @@ export function JobDashboard({
     return chips
   }, [filters, handleFiltersChange])
 
-  const quickFilters = [
-    { label: "Remote", icon: Globe2, active: filters.locationTypes.includes("Remote"), onClick: () => toggleFilterValue("locationTypes", "Remote") },
-    { label: "Hybrid", icon: Building2, active: filters.locationTypes.includes("Hybrid"), onClick: () => toggleFilterValue("locationTypes", "Hybrid") },
-    { label: "Full-time", icon: Briefcase, active: filters.employmentTypes.includes("Full-time"), onClick: () => toggleFilterValue("employmentTypes", "Full-time") },
-    { label: "Visa sponsorship", icon: Globe2, active: filters.visaSponsorship.includes("Yes"), onClick: () => toggleFilterValue("visaSponsorship", "Yes") },
-    { label: "Security clearance", icon: ShieldCheck, active: filters.securityClearance.includes("Yes"), onClick: () => toggleFilterValue("securityClearance", "Yes") },
-  ]
+  // Offer only filters that can return a job. An active one stays so it can be removed.
+  const quickFilters = ([
+    { label: "Remote", icon: Globe2, key: "locationTypes", value: "Remote" },
+    { label: "Hybrid", icon: Building2, key: "locationTypes", value: "Hybrid" },
+    { label: "Full-time", icon: Briefcase, key: "employmentTypes", value: "Full-time" },
+    { label: "Visa sponsorship", icon: Globe2, key: "visaSponsorship", value: "Yes" },
+    { label: "Security clearance", icon: ShieldCheck, key: "securityClearance", value: "Yes" },
+  ] as const).map(item => ({
+    ...item,
+    active: filters[item.key].includes(item.value),
+    onClick: () => toggleFilterValue(item.key, item.value),
+  })).filter(item => item.active || item.key === "locationTypes" || !initialFacets ||
+    initialFacets[item.key].some(facet => facet.value === item.value && facet.count > 0))
 
   return (
     <div className="flex min-h-screen flex-col bg-background">

@@ -1,3 +1,4 @@
+import { tiDescription } from '../lib/modules/ingestion/details'
 import { navigateSource } from '../lib/modules/ingestion/browser'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
 import { validSourceUrl } from '../lib/modules/ingestion/urls'
@@ -42,7 +43,8 @@ async function fetchTIJobDetail(context: BrowserContext, jobUrl: string): Promis
     const page = await context.newPage()
     try {
         await navigateSource(page, jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 })
-        await sleep(randomDelay(800, 1500))
+        await page.waitForFunction(() => /job description/i.test(document.body.innerText) &&
+            document.body.innerText.length > 500, null, { timeout: 12000 })
 
         const detail = await page.evaluate(() => {
             const body = document.body.innerText || ''
@@ -53,7 +55,7 @@ async function fetchTIJobDetail(context: BrowserContext, jobUrl: string): Promis
         const descMatch = detail.match(/JOB DESCRIPTION\s*([\s\S]*?)(?=QUALIFICATIONS|$)/i)
         const qualMatch = detail.match(/QUALIFICATIONS\s*([\s\S]*?)(?=Apply Now|$)/i)
 
-        const description = descMatch?.[1]?.trim() || ''
+        const description = tiDescription(detail) || descMatch?.[1]?.trim() || ''
         const qualText = qualMatch?.[1]?.trim() || ''
 
         // Split qualifications into required/preferred

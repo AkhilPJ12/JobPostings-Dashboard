@@ -391,7 +391,7 @@ function processJobForDb(job: AmazonJob, companyId: number): DbJob {
             required_qualifications: parseQualifications(job.basic_qualifications),
             preferred_qualifications: parseQualifications(job.preferred_qualifications),
         },
-        sourceHints: { scheduleType: job.job_schedule_type || '' },
+        sourceHints: { employmentType: job.job_schedule_type || '' },
         job_url: `https://amazon.jobs${job.job_path}`,
         is_active: true,
     }

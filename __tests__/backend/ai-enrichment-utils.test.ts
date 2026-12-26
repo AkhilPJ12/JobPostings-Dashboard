@@ -35,7 +35,9 @@ describe('source preservation and Ollama validation', () => {
     })
     expect(prepared.title).toBe(source.title)
     expect(prepared.summary).toBeNull()
-    expect(prepared.h1b_sponsorship).toBeNull()
+    // The posting says so itself, so it is kept and marked as text.
+    expect(prepared.h1b_sponsorship).toBe('No')
+    expect(prepared.source_field_provenance).toEqual({ h1b_sponsorship: 'text', security_clearance: 'text' })
     expect(prepared.department).toBeNull()
     expect(prepared.ai_enrichment_status).toBe('enriched')
   })
@@ -85,7 +87,8 @@ describe('source preservation and Ollama validation', () => {
       structuredSourceFields: { summary: 'Source-provided role overview.' },
     })
     expect(explicit.summary).toBe('Source-provided role overview.')
-    expect(explicit.source_field_provenance).toEqual({ summary: 'structured' })
+    expect(explicit.source_field_provenance).toEqual({
+      summary: 'structured', h1b_sponsorship: 'text', security_clearance: 'text' })
   })
 
   it('rejects unsupported critical claims while retaining evidenced qualifications', () => {
@@ -104,7 +107,8 @@ describe('source preservation and Ollama validation', () => {
     })
     expect(prepared.pay_range).toBe('$120,000 - $150,000')
     expect(prepared.h1b_sponsorship).toBe('No')
-    expect(prepared.source_field_provenance).toEqual({ pay_range: 'structured', h1b_sponsorship: 'structured' })
+    expect(prepared.source_field_provenance).toEqual({
+      pay_range: 'structured', h1b_sponsorship: 'structured', security_clearance: 'text' })
     const mapped = validateEvidence({ ...extraction,
       department: { value: 'Engineering', evidence: 'Engineer' },
       locationType: { value: 'Hybrid', evidence: 'Hybrid role.' },

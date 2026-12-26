@@ -1,10 +1,11 @@
 import { upsertJobsBatch, type DbJob } from '@/scripts/scraper-utils'
 
 const upsert = jest.fn()
+const mockSeen = jest.fn()
 jest.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
-    from: () => ({
-      select: () => ({ in: async () => ({ data: [] }) }),
+    from: (table: string) => ({
+      select: () => ({ in: async () => table === 'job_source_identities' ? mockSeen() : { data: [] } }),
       upsert,
     }),
   }),
@@ -38,6 +39,7 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost'
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'fixture'
   upsert.mockReset().mockResolvedValue({ error: null })
+  mockSeen.mockReset().mockResolvedValue({ data: [] })
 })
 
 it('splits a cancelled write and commits every job exactly once', async () => {
@@ -78,10 +80,25 @@ it('keeps domain tags in the hashed source payload and discards out-of-domain wo
   expect(upsert).toHaveBeenCalledTimes(1)
 })
 
-it('never publishes first-seen, expired or future records', async () => {
-  expect(await upsertJobsBatch(rows, 10, true)).toBe(0)
+it('labels undated jobs with the day they were first seen and never renews them', async () => {
+  const today = new Date().toISOString().slice(0, 10)
+  const recent = new Date(Date.now() - 3 * 86400000).toISOString()
+  mockSeen.mockResolvedValue({ data: [
+    { external_job_id: '1', first_seen_at: recent },
+    { external_job_id: '2', first_seen_at: '2001-01-01T00:00:00Z' },
+  ] })
+  const undated = rows.slice(0, 3).map(row => ({ ...row, sourceDateProvenance: 'first_seen' as const }))
+  expect(await upsertJobsBatch(undated)).toBe(2)
+  expect(upsert.mock.calls[0][0]).toEqual([
+    expect.objectContaining({ external_job_id: '0', posted_date: today, date_provenance: 'first_seen' }),
+    expect.objectContaining({ external_job_id: '1', posted_date: recent.slice(0, 10), date_provenance: 'first_seen' }),
+  ])
+  mockSeen.mockResolvedValue({ error: { message: 'offline' } })
+  await expect(upsertJobsBatch(undated)).rejects.toThrow('Could not load first-seen dates: offline')
+})
+
+it('never publishes expired or future records', async () => {
   expect(await upsertJobsBatch([
-    { ...rows[0], sourceDateProvenance: 'first_seen' },
     { ...rows[1], posted_date: '2001-01-01' },
     { ...rows[2], posted_date: '2099-01-01' },
     { ...rows[3], end_date: '2001-01-01' },

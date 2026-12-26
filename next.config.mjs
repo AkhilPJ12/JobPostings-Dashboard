@@ -5,10 +5,9 @@ const nextConfig = {
     root: process.cwd(),
   },
   images: {
-    remotePatterns: [
-      // Allow any HTTPS image source — company icons come from various domains
-      { protocol: 'https', hostname: '**' },
-    ],
+    // Company icons are small files from many hosts. Serve them directly, so this
+    // site never runs an open image proxy for arbitrary URLs.
+    unoptimized: true,
   },
 }
 

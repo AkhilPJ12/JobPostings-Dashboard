@@ -1,8 +1,9 @@
+import { sameTitle, workdayWorkMode } from '../lib/modules/ingestion/details'
 import { parseJobPosting } from '../lib/modules/ingestion/adapters/job-posting'
 import { z } from 'zod'
 import { boards, boardUrl, type BoardName } from '../lib/modules/ingestion/boards'
 import { routeRole } from '../lib/modules/ingestion/domains'
-import { fetchSource } from '../lib/modules/ingestion/http'
+import { fetchSource, SourceBlockedError } from '../lib/modules/ingestion/http'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
 import {
   type DbJob,
@@ -39,6 +40,8 @@ const ashby = z.object({
   publishedAt: text,
   department: z.string().nullish(),
   team: z.string().nullish(),
+  employmentType: z.string().nullish(),
+  workplaceType: z.string().nullish(),
 })
 const lever = z.object({
   id,
@@ -46,7 +49,8 @@ const lever = z.object({
   hostedUrl: link,
   descriptionPlain: z.string(),
   country: z.string().nullish(),
-  categories: z.object({ location: text, team: z.string().optional() }),
+  workplaceType: z.string().nullish(),
+  categories: z.object({ location: text, team: z.string().optional(), commitment: z.string().nullish() }),
   lists: z.array(z.object({ text: z.string(), content: z.string() })),
 })
 const wd = z.object({
@@ -69,6 +73,8 @@ const wdInfo = z.object({
     jobDescription: text,
     country: z.object({ descriptor: text }).nullish(),
     endDate: text.nullish(),
+    timeType: z.string().nullish(),
+    remoteType: z.string().nullish(),
   }),
 })
 const oracle = z.object({
@@ -95,6 +101,8 @@ const oracleInfo = z.object({
     ExternalPostedEndDate: text.nullish(), Category: text.nullish() })).nonempty(),
 })
 
+class SourceStatusError extends Error {}
+
 function usOffice(location: string) {
   if (/\b(US|USA|United States( of America)?)$/i.test(location)) return true
   const state = location.split(/, | - /).pop()!
@@ -116,6 +124,11 @@ export async function collectBoard(
   const minimum = new Date(Date.parse(today) - 13 * 86400000).toISOString().slice(0, 10)
   const jobs = new Map<string, DbJob>()
   const prefix = name.toLowerCase().replace(/[^a-z0-9]/g, '')
+  // Use the tenant's country facet and still check each returned detail.
+  const usa = ['bc33aa3152ec42d4995f4791a106ed09']
+  const appliedFacets = name === 'Visa' ? { locationCountry: usa }
+    : name === 'Salesforce' ? { 'CF_-_REC_-_LRV_-_Job_Posting_Anchor_-_Country_from_Job_Posting_Location_Extended': usa }
+    : {}
   let fetched = 0,
     details = 0
   async function read(url: string, body?: object) {
@@ -126,7 +139,7 @@ export async function collectBoard(
         ? { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
         : { headers },
     )
-    if (!response.ok) throw new Error(name + ' HTTP ' + response.status)
+    if (!response.ok) throw new SourceStatusError(name + ' HTTP ' + response.status)
     return response.json()
   }
   function add(
@@ -138,6 +151,9 @@ export async function collectBoard(
     date?: string | null,
     dept?: string | null,
     end?: string | null,
+    jobType?: string | null,
+    workMode?: string | null,
+    provenance: 'source' | 'first_seen' = 'source',
   ) {
     if (!date) return
     const day = date.slice(0, 10)
@@ -159,8 +175,10 @@ export async function collectBoard(
       department: dept || '',
       posted_date: day,
       end_date: end?.slice(0, 10) || null,
-      sourceDateProvenance: 'source',
-      structuredSourceFields: { department: dept ? truncateField(dept) : null },
+      sourceDateProvenance: provenance,
+      structuredSourceFields: { department: dept ? truncateField(dept) : null,
+        location_type: workdayWorkMode(workMode) },
+      sourceHints: { employmentType: jobType || '' },
       description: content,
       job_url: url,
       location_type: null,
@@ -199,7 +217,7 @@ export async function collectBoard(
     fetched = rows.length
     for (const j of rows)
       if (j.isListed && j.address?.postalAddress?.addressCountry === 'United States')
-        add(j.id, j.title, j.location, j.descriptionPlain, j.jobUrl, j.publishedAt, j.department || j.team)
+        add(j.id, j.title, j.location, j.descriptionPlain, j.jobUrl, j.publishedAt, j.department || j.team, null, j.employmentType, j.workplaceType)
   } else if (kind === 'lever') {
     const rows = z.array(lever).parse(await read('https://api.lever.co/v0/postings/' + tenant + '?mode=json'))
     fetched = rows.length
@@ -211,13 +229,14 @@ export async function collectBoard(
       details++
       if (!response.ok) throw new Error(name + ' detail HTTP ' + response.status)
       const posting = parseJobPosting(await response.text())
-      if (!posting?.postedDate || posting.title !== j.text) {
-        noteSourceFailure('Missing or mismatched Lever publication evidence')
+      if (posting && !sameTitle(posting.title, j.text)) {
+        noteSourceFailure('Lever detail does not match its listing')
         continue
       }
       add(j.id, j.text, j.categories.location,
-        posting.descriptionHtml || [j.descriptionPlain, ...j.lists.flatMap((l) => [l.text, l.content])]
-          .join('\n'), j.hostedUrl, posting.postedDate, j.categories.team)
+        posting?.descriptionHtml || [j.descriptionPlain, ...j.lists.flatMap((l) => [l.text, l.content])]
+          .join('\n'), j.hostedUrl, posting?.postedDate || today, j.categories.team, null, j.categories.commitment, j.workplaceType,
+        posting?.postedDate ? 'source' : 'first_seen')
     }
   } else {
     const root =
@@ -227,6 +246,8 @@ export async function collectBoard(
         ? '/hcmRestApi/resources/latest/recruitingCEJobRequisition'
         : '.myworkdayjobs.com/wday/cxs/' + tenant.split('.')[0] + '/' + site)
     const seen = new Set<string>()
+    let expected = 0
+    try {
     for (let offset = 0; ; offset += 20) {
       if (offset >= 4000 || details >= 500) {
         noteSourceFailure('Listing or detail budget reached')
@@ -276,9 +297,11 @@ export async function collectBoard(
         if (page.length < 20 || page.every((j) => j.PostedDate < minimum)) break
       } else {
         const page = wd.parse(
-          await read(root + '/jobs', { limit: 20, offset, appliedFacets: {}, searchText: '' }),
+          await read(root + '/jobs', { limit: 20, offset, appliedFacets, searchText: '' }),
         )
-        if (!page.jobPostings.length && offset < page.total)
+        // Workday returns total=0 on subsequent pages on some tenants.
+        if (!offset) expected = page.total
+        if (!page.jobPostings.length && offset < expected)
           throw new Error('Empty page before reported total')
         fetched += page.jobPostings.length
         for (const j of page.jobPostings) {
@@ -306,13 +329,21 @@ export async function collectBoard(
             info.startDate,
             null,
             info.endDate,
+            info.timeType,
+            info.remoteType,
           )
         }
         if (page.jobPostings.length && seen.size === before) throw new Error('Repeated listing page')
-        if (offset + page.jobPostings.length >= page.total) break
+        if (offset + page.jobPostings.length >= expected) break
         if (page.jobPostings.length !== 20) throw new Error('Unexpected page size')
       }
       if (sample) break
+    }
+    } catch (error) {
+      // Keep what was read before a company stopped answering. The run stays partial.
+      const stopped = error instanceof SourceBlockedError || error instanceof SourceStatusError
+      if (!stopped || sample || !jobs.size) throw error
+      noteSourceFailure(error.message)
     }
   }
   if (!fetched) throw new Error('Unexpected empty board. Check the configured tenant.')

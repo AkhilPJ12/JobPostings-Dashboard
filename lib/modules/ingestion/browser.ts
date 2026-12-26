@@ -1,5 +1,5 @@
 import type { Page } from 'playwright'
-import { fetchRenderedSource, looksLikeChallengeHtml, SourceBlockedError } from './http'
+import { fetchRenderedSource, looksLikeChallengeHtml, rateLimitWait, SourceBlockedError } from './http'
 import { noteSourceFailure } from './health'
 
 const monitoredPages = new WeakSet<Page>()
@@ -24,7 +24,14 @@ function monitorBrowserApiFailures(page: Page): void {
 /** Detect challenge pages after browser navigation; optionally recover rendered HTML. */
 export async function navigateSource(page: Page, url: string, options?: Parameters<Page['goto']>[1]): Promise<void> {
   monitorBrowserApiFailures(page)
-  const response = await page.goto(url, options)
+  let response = await page.goto(url, options)
+  // A busy site usually recovers after the pause it asks for.
+  for (let attempt = 0; attempt < 2 && response?.status() === 429; attempt++) {
+    const wait = rateLimitWait(response.headers()['retry-after'] || null, attempt)
+    if (wait > 30000) break
+    await new Promise(resolve => setTimeout(resolve, wait))
+    response = await page.goto(url, options)
+  }
   const status = response?.status() || 0
   const challenged = status === 403 || status === 429 ||
     response?.headers()['cf-mitigated'] === 'challenge' ||

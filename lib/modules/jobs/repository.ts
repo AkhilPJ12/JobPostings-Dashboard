@@ -53,9 +53,19 @@ export function toUiJob(row: PublicRow): Job {
   }
 }
 
+// A read that timed out or lost its connection is safe to repeat once.
+const transient = (error: { code?: string; message?: string }) =>
+  error.code === '57014' || /fetch failed|timeout|network|ECONNRESET|50[234]/i.test(error.message || '')
+
+async function read<T>(call: () => PromiseLike<{ data: T; error: { code?: string; message?: string } | null }>) {
+  const first = await call()
+  return first.error && transient(first.error) ? call() : first
+}
+
 export async function searchJobSummaries(input: Partial<JobSearchQuery> = {}): Promise<PagedJobs> {
   const query = JobSearchQuerySchema.parse(input)
-  const { data, error } = await supabase.rpc('search_jobs', { p_query: query as unknown as Json })
+  const { data, error } = await read(() =>
+    supabase.rpc('search_jobs', { p_query: query as unknown as Json }))
   if (error) throw error
   const result = data as { jobs: PublicRow[]; total: number; page: number; pageSize: number }
   return { jobs: result.jobs.map(toJobSummary), total: result.total, page: result.page, pageSize: result.pageSize }
@@ -76,7 +86,7 @@ export async function searchJobs(input: Partial<JobSearchQuery> = {}) {
 
 export async function getJobDetailRecord(id: string): Promise<JobDetail | undefined> {
   if (!/^\d+$/.test(id)) return undefined
-  const { data, error } = await supabase.rpc('get_public_job', { p_id: Number(id) })
+  const { data, error } = await read(() => supabase.rpc('get_public_job', { p_id: Number(id) }))
   if (error) throw error
   return data ? toJobDetail(data as PublicRow) : undefined
 }
@@ -94,7 +104,7 @@ export async function getJobDetail(id: string): Promise<Job | undefined> {
 }
 
 export async function getJobFacets(): Promise<JobFacets> {
-  const { data, error } = await supabase.rpc('get_job_facets')
+  const { data, error } = await read(() => supabase.rpc('get_job_facets'))
   if (error) throw error
   return data as unknown as JobFacets
 }

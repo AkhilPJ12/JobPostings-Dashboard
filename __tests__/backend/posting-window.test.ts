@@ -48,7 +48,7 @@ it('rechecks expiry on delete, quarantines unverified dates and stops when empty
   mockHide.mockResolvedValue({count:1})
   expect(await cleanupOldJobs()).toBe(2)
   expect(mockDelete).toHaveBeenCalledWith([1,2], 'posted_date', '2026-12-02')
-  expect(mockHide).toHaveBeenCalledWith([3], {is_active:false},expect.stringContaining('date_provenance.neq.source'))
+  expect(mockHide).toHaveBeenCalledWith([3], {is_active:false},expect.stringContaining('date_provenance.eq.legacy_unknown'))
   expect(await cleanupOldJobs()).toBe(0)
   expect(mockDelete).toHaveBeenCalledTimes(1)
 })

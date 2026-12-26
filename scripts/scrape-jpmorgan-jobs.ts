@@ -1,3 +1,6 @@
+import { sameTitle } from '../lib/modules/ingestion/details'
+import { routeRole } from '../lib/modules/ingestion/domains'
+import { noteSourceFailure } from '../lib/modules/ingestion/health'
 import { fetchSource } from '../lib/modules/ingestion/http'
 /**
  * JPMorgan Chase Jobs Scraper (Oracle HCM API)
@@ -41,6 +44,7 @@ type Requisition = {
     JobType?: string
     WorkerType?: string
     ContractType?: string
+    ExternalDescriptionStr?: string
     ShortDescriptionStr?: string
     ExternalResponsibilitiesStr?: string
     ExternalQualificationsStr?: string
@@ -96,6 +100,10 @@ async function scrapeJPMorganJobs() {
             },
         })
 
+        // During an outage Oracle redirects the API to a notice page.
+        if (resp.status >= 300 && resp.status < 400) {
+            throw new Error('JPMorgan careers site is unavailable (outage page)')
+        }
         if (!resp.ok) {
             throw new Error(`API error ${resp.status} while paging JPMorgan jobs`)
         }
@@ -134,13 +142,31 @@ async function scrapeJPMorganJobs() {
             if (country && country !== 'US') continue
 
             const summary = htmlToText(j.ShortDescriptionStr || '')
-            const responsibilities = htmlToText(j.ExternalResponsibilitiesStr || '')
-            const qualificationsText = htmlToText(j.ExternalQualificationsStr || '')
-
-            const quals = parseDescriptionQualifications(qualificationsText)
-
-            // Description = responsibilities (main content)
-            const description = responsibilities || summary
+            if (!routeRole(title, j.Department || '', summary)) continue
+            let detail = j
+            if (!j.ExternalDescriptionStr && !j.ExternalResponsibilitiesStr) {
+                const url = 'https://jpmc.fa.oraclecloud.com/hcmRestApi/resources/latest/' +
+                    'recruitingCEJobRequisitionDetails?onlyData=true&finder=ById;Id=' +
+                    encodeURIComponent(id) + ',siteNumber=CX_1001'
+                const response = await fetchSource(url)
+                if (!response.ok) throw new Error('JPMorgan detail HTTP ' + response.status)
+                const result = await response.json() as { items?: Requisition[] }
+                const row = result.items?.[0]
+                if (!row || String(row.Id) !== String(id) || !sameTitle(row.Title || '', title)) {
+                    noteSourceFailure('Missing or mismatched JPMorgan detail')
+                    continue
+                }
+                detail = row
+            }
+            const responsibilities = htmlToText(detail.ExternalResponsibilitiesStr || '')
+            const qualificationsText = htmlToText(detail.ExternalQualificationsStr || '')
+            const description = [htmlToText(detail.ExternalDescriptionStr || ''), responsibilities,
+                qualificationsText].filter(Boolean).join('\n')
+            if (!description) {
+                noteSourceFailure('Missing JPMorgan description')
+                continue
+            }
+            const quals = parseDescriptionQualifications(qualificationsText || description)
 
             const dept = j.Department || j.JobFamily || 'General'
             const fullText = `${title}\n${summary}\n${responsibilities}\n${qualificationsText}`
@@ -162,7 +188,7 @@ async function scrapeJPMorganJobs() {
                 security_clearance: detectSecurityClearance(fullText),
                 h1b_sponsorship: detectH1BSponsorship(fullText),
                 structuredSourceFields: { department: dept === 'General' ? null : dept },
-                sourceHints: { employmentType: j.WorkerType || j.JobType || j.ContractType || '' },
+                sourceHints: { employmentType: [j.WorkerType, j.JobType, j.ContractType].filter(Boolean).join(' ') },
                 job_url: `https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/${id}`,
                 is_active: true,
             }
