@@ -16,9 +16,11 @@ psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f scripts/sql/2026-10-14-enr
 for pass in 1 2; do
   psql "$TEST_DATABASE_URL" -X -q -1 -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-22-job-profiles.sql
   psql "$TEST_DATABASE_URL" -X -q -1 -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-23-domain-routing.sql
+  psql "$TEST_DATABASE_URL" -X -q -1 -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-26-search-and-facts.sql
 done
 psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f __tests__/db/job-profiles.sql
 psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f __tests__/db/domain-routing.sql
+psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f __tests__/db/search-and-facts.sql
 psql "$TEST_DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c 'select public.get_job_taxonomy()' | node -e '
   const assert = require("node:assert/strict")
   const schema = require("./docs/job-fields/job.schema.json")

@@ -184,7 +184,7 @@ async function scrapeJPMorganJobs() {
                 security_clearance: detectSecurityClearance(fullText),
                 h1b_sponsorship: detectH1BSponsorship(fullText),
                 structuredSourceFields: { department: dept === 'General' ? null : dept },
-                sourceHints: { employmentType: j.WorkerType || j.JobType || j.ContractType || '' },
+                sourceHints: { employmentType: [j.WorkerType, j.JobType, j.ContractType].filter(Boolean).join(' ') },
                 job_url: `https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/${id}`,
                 is_active: true,
             }

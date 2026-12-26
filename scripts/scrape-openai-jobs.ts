@@ -104,8 +104,6 @@ async function scrapeOpenAIJobs() {
                 location_type: j.isRemote ? 'Remote' :
                     j.workplaceType === 'Remote' || j.workplaceType === 'Hybrid' || j.workplaceType === 'Onsite'
                         ? j.workplaceType : null,
-                employment_type: j.employmentType === 'Full-time' || j.employmentType === 'Part-time' ||
-                    j.employmentType === 'Contract' || j.employmentType === 'Internship' ? j.employmentType : null,
             },
             sourceHints: { employmentType: j.employmentType || '', workplaceType: j.workplaceType || '' },
             job_url: j.jobUrl || j.applyUrl || `https://openai.com/careers/`,

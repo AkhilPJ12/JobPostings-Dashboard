@@ -222,6 +222,7 @@ async function scrapeWellsFargoJobs() {
                     pay_range: extractPayRange(fullText),
                     security_clearance: detectSecurityClearance(fullText),
                     h1b_sponsorship: detectH1BSponsorship(fullText),
+                    sourceHints: { employmentType: d.timeType || '' },
                     job_url: batch[k].url,
                     is_active: true,
                 }

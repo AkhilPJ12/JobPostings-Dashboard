@@ -233,7 +233,7 @@ async function scrapeAccentureJobs() {
                     security_clearance: detectSecurityClearance(fullText),
                     h1b_sponsorship: detectH1BSponsorship(fullText),
                     structuredSourceFields: { department: departmentRaw === 'General' ? null : departmentRaw },
-                    sourceHints: { employmentType: r.employeeType || r.jobScheduleDescription || r.jobTypeDescription || '' },
+                    sourceHints: { employmentType: [r.employeeType, r.jobScheduleDescription, r.jobTypeDescription].filter(Boolean).join(' ') },
                     job_url: jobUrl,
                     is_active: true,
                 }

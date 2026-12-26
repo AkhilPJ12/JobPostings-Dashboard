@@ -40,6 +40,7 @@ const ashby = z.object({
   publishedAt: text,
   department: z.string().nullish(),
   team: z.string().nullish(),
+  employmentType: z.string().nullish(),
 })
 const lever = z.object({
   id,
@@ -47,7 +48,7 @@ const lever = z.object({
   hostedUrl: link,
   descriptionPlain: z.string(),
   country: z.string().nullish(),
-  categories: z.object({ location: text, team: z.string().optional() }),
+  categories: z.object({ location: text, team: z.string().optional(), commitment: z.string().nullish() }),
   lists: z.array(z.object({ text: z.string(), content: z.string() })),
 })
 const wd = z.object({
@@ -70,6 +71,7 @@ const wdInfo = z.object({
     jobDescription: text,
     country: z.object({ descriptor: text }).nullish(),
     endDate: text.nullish(),
+    timeType: z.string().nullish(),
   }),
 })
 const oracle = z.object({
@@ -144,6 +146,7 @@ export async function collectBoard(
     date?: string | null,
     dept?: string | null,
     end?: string | null,
+    jobType?: string | null,
   ) {
     if (!date) return
     const day = date.slice(0, 10)
@@ -167,6 +170,7 @@ export async function collectBoard(
       end_date: end?.slice(0, 10) || null,
       sourceDateProvenance: 'source',
       structuredSourceFields: { department: dept ? truncateField(dept) : null },
+      sourceHints: { employmentType: jobType || '' },
       description: content,
       job_url: url,
       location_type: null,
@@ -205,7 +209,7 @@ export async function collectBoard(
     fetched = rows.length
     for (const j of rows)
       if (j.isListed && j.address?.postalAddress?.addressCountry === 'United States')
-        add(j.id, j.title, j.location, j.descriptionPlain, j.jobUrl, j.publishedAt, j.department || j.team)
+        add(j.id, j.title, j.location, j.descriptionPlain, j.jobUrl, j.publishedAt, j.department || j.team, null, j.employmentType)
   } else if (kind === 'lever') {
     const rows = z.array(lever).parse(await read('https://api.lever.co/v0/postings/' + tenant + '?mode=json'))
     fetched = rows.length
@@ -223,7 +227,7 @@ export async function collectBoard(
       }
       add(j.id, j.text, j.categories.location,
         posting.descriptionHtml || [j.descriptionPlain, ...j.lists.flatMap((l) => [l.text, l.content])]
-          .join('\n'), j.hostedUrl, posting.postedDate, j.categories.team)
+          .join('\n'), j.hostedUrl, posting.postedDate, j.categories.team, null, j.categories.commitment)
     }
   } else {
     const root =
@@ -315,6 +319,7 @@ export async function collectBoard(
             info.startDate,
             null,
             info.endDate,
+            info.timeType,
           )
         }
         if (page.jobPostings.length && seen.size === before) throw new Error('Repeated listing page')

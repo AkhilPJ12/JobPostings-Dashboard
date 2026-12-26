@@ -1,6 +1,7 @@
 import { currentPosting } from './window'
 import { createHash } from 'crypto'
 import type { Json } from '../../supabase'
+import { employmentType, statedFacts } from './facts'
 
 export type AiEnrichmentStatus = 'pending' | 'enriched' | 'failed'
 export type YesNoNa = 'Yes' | 'No' | 'N/A'
@@ -119,6 +120,16 @@ export function prepareJobForAiUpsert(
         .filter(([, value]) => value != null && value !== '' && value !== 'N/A' && value !== 'Not specified' &&
             (!Array.isArray(value) || value.length > 0))
         .map(([key]) => [key, 'structured']))
+    // A job type label from the feed is a source field. Statements in the posting
+    // itself fill what the feed leaves out, and are marked separately.
+    const stated = statedFacts(job.title,
+        [job.description, ...(structuredSourceFields.required_qualifications || [])].filter(Boolean).join('\n'))
+    const fact = <K extends keyof typeof stated>(key: K, label: (typeof stated)[K] = null): (typeof stated)[K] => {
+        const source = (structuredSourceFields[key] as (typeof stated)[K]) || label
+        if (source) provenance[key] = 'structured'
+        else if (stated[key]) provenance[key] = 'text'
+        return source || stated[key]
+    }
     const prepared: AiUpsertJob = {
         ...sourceJob,
         location: job.location && !['Unknown', 'N/A', 'Not specified'].includes(job.location.trim())
@@ -126,14 +137,16 @@ export function prepareJobForAiUpsert(
         description: job.description?.trim() || null,
         location_type: structuredSourceFields.location_type || null,
         department: structuredSourceFields.department?.trim() || null,
-        employment_type: structuredSourceFields.employment_type || null,
+        employment_type: fact('employment_type',
+            // Feeds list many internships as full time.
+            stated.employment_type === 'Internship' ? null : employmentType(sourceHints.employmentType)),
         summary: structuredSourceFields.summary?.trim() || null,
         required_qualifications: structuredSourceFields.required_qualifications || [],
         preferred_qualifications: structuredSourceFields.preferred_qualifications || [],
         pay_range: structuredSourceFields.pay_range && structuredSourceFields.pay_range !== 'Not specified'
             ? structuredSourceFields.pay_range : null,
-        security_clearance: structuredSourceFields.security_clearance || null,
-        h1b_sponsorship: structuredSourceFields.h1b_sponsorship || null,
+        security_clearance: fact('security_clearance'),
+        h1b_sponsorship: fact('h1b_sponsorship'),
         source_field_provenance: provenance,
         structuredSourceFields,
         sourceHints,
