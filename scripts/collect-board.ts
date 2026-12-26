@@ -1,9 +1,9 @@
-import { sameTitle } from '../lib/modules/ingestion/details'
+import { sameTitle, workdayWorkMode } from '../lib/modules/ingestion/details'
 import { parseJobPosting } from '../lib/modules/ingestion/adapters/job-posting'
 import { z } from 'zod'
 import { boards, boardUrl, type BoardName } from '../lib/modules/ingestion/boards'
 import { routeRole } from '../lib/modules/ingestion/domains'
-import { fetchSource } from '../lib/modules/ingestion/http'
+import { fetchSource, SourceBlockedError } from '../lib/modules/ingestion/http'
 import { noteSourceFailure } from '../lib/modules/ingestion/health'
 import {
   type DbJob,
@@ -41,6 +41,7 @@ const ashby = z.object({
   department: z.string().nullish(),
   team: z.string().nullish(),
   employmentType: z.string().nullish(),
+  workplaceType: z.string().nullish(),
 })
 const lever = z.object({
   id,
@@ -48,6 +49,7 @@ const lever = z.object({
   hostedUrl: link,
   descriptionPlain: z.string(),
   country: z.string().nullish(),
+  workplaceType: z.string().nullish(),
   categories: z.object({ location: text, team: z.string().optional(), commitment: z.string().nullish() }),
   lists: z.array(z.object({ text: z.string(), content: z.string() })),
 })
@@ -72,6 +74,7 @@ const wdInfo = z.object({
     country: z.object({ descriptor: text }).nullish(),
     endDate: text.nullish(),
     timeType: z.string().nullish(),
+    remoteType: z.string().nullish(),
   }),
 })
 const oracle = z.object({
@@ -97,6 +100,8 @@ const oracleInfo = z.object({
     ExternalResponsibilitiesStr: z.string().nullish(), ExternalQualificationsStr: z.string().nullish(),
     ExternalPostedEndDate: text.nullish(), Category: text.nullish() })).nonempty(),
 })
+
+class SourceStatusError extends Error {}
 
 function usOffice(location: string) {
   if (/\b(US|USA|United States( of America)?)$/i.test(location)) return true
@@ -134,7 +139,7 @@ export async function collectBoard(
         ? { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
         : { headers },
     )
-    if (!response.ok) throw new Error(name + ' HTTP ' + response.status)
+    if (!response.ok) throw new SourceStatusError(name + ' HTTP ' + response.status)
     return response.json()
   }
   function add(
@@ -147,6 +152,7 @@ export async function collectBoard(
     dept?: string | null,
     end?: string | null,
     jobType?: string | null,
+    workMode?: string | null,
   ) {
     if (!date) return
     const day = date.slice(0, 10)
@@ -169,7 +175,8 @@ export async function collectBoard(
       posted_date: day,
       end_date: end?.slice(0, 10) || null,
       sourceDateProvenance: 'source',
-      structuredSourceFields: { department: dept ? truncateField(dept) : null },
+      structuredSourceFields: { department: dept ? truncateField(dept) : null,
+        location_type: workdayWorkMode(workMode) },
       sourceHints: { employmentType: jobType || '' },
       description: content,
       job_url: url,
@@ -209,7 +216,7 @@ export async function collectBoard(
     fetched = rows.length
     for (const j of rows)
       if (j.isListed && j.address?.postalAddress?.addressCountry === 'United States')
-        add(j.id, j.title, j.location, j.descriptionPlain, j.jobUrl, j.publishedAt, j.department || j.team, null, j.employmentType)
+        add(j.id, j.title, j.location, j.descriptionPlain, j.jobUrl, j.publishedAt, j.department || j.team, null, j.employmentType, j.workplaceType)
   } else if (kind === 'lever') {
     const rows = z.array(lever).parse(await read('https://api.lever.co/v0/postings/' + tenant + '?mode=json'))
     fetched = rows.length
@@ -227,7 +234,7 @@ export async function collectBoard(
       }
       add(j.id, j.text, j.categories.location,
         posting.descriptionHtml || [j.descriptionPlain, ...j.lists.flatMap((l) => [l.text, l.content])]
-          .join('\n'), j.hostedUrl, posting.postedDate, j.categories.team, null, j.categories.commitment)
+          .join('\n'), j.hostedUrl, posting.postedDate, j.categories.team, null, j.categories.commitment, j.workplaceType)
     }
   } else {
     const root =
@@ -238,6 +245,7 @@ export async function collectBoard(
         : '.myworkdayjobs.com/wday/cxs/' + tenant.split('.')[0] + '/' + site)
     const seen = new Set<string>()
     let expected = 0
+    try {
     for (let offset = 0; ; offset += 20) {
       if (offset >= 4000 || details >= 500) {
         noteSourceFailure('Listing or detail budget reached')
@@ -320,6 +328,7 @@ export async function collectBoard(
             null,
             info.endDate,
             info.timeType,
+            info.remoteType,
           )
         }
         if (page.jobPostings.length && seen.size === before) throw new Error('Repeated listing page')
@@ -327,6 +336,12 @@ export async function collectBoard(
         if (page.jobPostings.length !== 20) throw new Error('Unexpected page size')
       }
       if (sample) break
+    }
+    } catch (error) {
+      // Keep what was read before a company stopped answering. The run stays partial.
+      const stopped = error instanceof SourceBlockedError || error instanceof SourceStatusError
+      if (!stopped || sample || !jobs.size) throw error
+      noteSourceFailure(error.message)
     }
   }
   if (!fetched) throw new Error('Unexpected empty board. Check the configured tenant.')

@@ -100,6 +100,10 @@ async function scrapeJPMorganJobs() {
             },
         })
 
+        // During an outage Oracle redirects the API to a notice page.
+        if (resp.status >= 300 && resp.status < 400) {
+            throw new Error('JPMorgan careers site is unavailable (outage page)')
+        }
         if (!resp.ok) {
             throw new Error(`API error ${resp.status} while paging JPMorgan jobs`)
         }

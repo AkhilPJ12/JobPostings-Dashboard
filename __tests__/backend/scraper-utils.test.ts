@@ -65,6 +65,15 @@ describe('Scraper Utils', () => {
             expect(isUSLocation('London, UK')).toBe(false)
         })
 
+        it.each(['Bangalore, IN', 'Berlin, DE', 'Toronto, CA', 'Tel Aviv, IL', 'Georgia, Tbilisi', 'Toronto, Ontario, Canada',
+            'Bangalore, Karnataka, India'])('does not read %s as a US location', place => {
+            expect(isUSLocation(place)).toBe(false)
+        })
+        it.each(['Vancouver, WA', 'Mexico, MO', 'Berlin, CT', 'San Diego, CA', 'Atlanta, Georgia', 'Indianapolis, IN',
+            'US - Austin, TX', 'Toronto, Canada; Austin, TX, USA', 'NY - Lindenhurst'])('reads %s as a US location', place => {
+            expect(isUSLocation(place)).toBe(true)
+        })
+
         it('determines location type from text', () => {
             expect(determineLocationType('Remote - US')).toBe('Remote')
             expect(determineLocationType('NYC', 'Hybrid schedule')).toBe('Hybrid')

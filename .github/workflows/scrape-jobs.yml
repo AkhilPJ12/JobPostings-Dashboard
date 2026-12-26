@@ -62,7 +62,10 @@ jobs:
       - if: matrix.kind == 'browser'
         run: pnpm exec playwright install chromium --with-deps
       - if: matrix.kind == 'browser'
-        run: scrapling install
+        run: |
+          scrapling install
+          # Its stealth mode uses Patchright, which needs its own browser build.
+          python -m patchright install chromium
       - name: Run source batch
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}

@@ -10,6 +10,13 @@ export function workdayLocation(detail: {location?: string, additionalLocations?
     .map(value => typeof value === 'string' ? value.trim() : '').filter(value => value && !/^\d+ locations?$/i.test(value)))].join('; ')
 }
 
+/** Workday's own label, such as "On-Site", "Remote" or "Hybrid". */
+export function workdayWorkMode(label: string | null | undefined): 'Remote' | 'Hybrid' | 'Onsite' | null {
+  if (/hybrid|flex/i.test(label || '')) return 'Hybrid'
+  if (/^(fully |100% )?remote|^virtual/i.test(label || '')) return 'Remote'
+  return /^(fully )?(on-?\s?site|in[- ]office|in person)/i.test(label || '') ? 'Onsite' : null
+}
+
 export function deloitteLocations(html: string) {
   const group = html.match(/<div[^>]+class="[^"]*article__header--locations[^"]*"[^>]*>([\s\S]*?)<\/div>/i)
   if (!group) return ''

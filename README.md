@@ -93,15 +93,15 @@ The evaluation file is a JSON array of `{ "reviewed": true, "source": { ...norma
 | Palantir | `scrape-board-jobs.ts` | First-seen |
 | Dell | `scrape-board-jobs.ts` | Oracle |
 | Amazon | `scrape-amazon-jobs.ts` | API |
-| Microsoft | `scrape-pcsx-jobs.ts` | API |
-| Nvidia | `scrape-pcsx-jobs.ts` | Workday API |
+| Microsoft | `scrape-microsoft-jobs.ts` | Detail page |
+| Nvidia | `scrape-workday-jobs.ts` | Workday API |
 | Google | `scrape-google-jobs.ts` | Detail page |
 | Meta | `scrape-meta-jobs.ts` | First-seen |
 | Apple | `scrape-apple-jobs.ts` | List + detail |
 | IBM | `scrape-ibm-jobs.ts` | API |
-| Salesforce | `scrape-salesforce-jobs.ts` | List page |
+| Salesforce | `scrape-board-jobs.ts` | Workday API |
 | Accenture | `scrape-accenture-jobs.ts` | API |
-| Visa | `scrape-visa-jobs.ts` | API |
+| Visa | `scrape-board-jobs.ts` | Workday API |
 | JPMorgan Chase | `scrape-jpmorgan-jobs.ts` | API |
 | Deloitte | `scrape-deloitte-jobs.ts` | List page |
 | CVS | `scrape-workday-jobs.ts` | Workday API |

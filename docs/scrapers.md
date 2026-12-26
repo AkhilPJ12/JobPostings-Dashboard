@@ -62,74 +62,15 @@ File: `scripts/scrape-amazon-jobs.ts`
 
 ---
 
-## 3.2 Microsoft (PCSX)
+## 3.2 Microsoft
 
-File: `scripts/scrape-pcsx-jobs.ts` (`microsoft` mode)
-
-### Source
-- Microsoft PCSX API endpoint:
-  - `/api/pcsx/search?domain=microsoft.com...`
-- Built from company `careers_url` query params.
-
-### Filters
-- Location via URL params (default: US multiple locations).
-- US/remote/multiple-locations accepted.
-
-### Date window
-- `dateWindowDays = 14`
-- Requires posted date in normal mode.
-- Uses `isWithinDaysOrFuture`.
-
-### Fallback behavior
-1. Run primary URL requiring date.
-2. If no posting dates found, try `careers_url_1`.
-3. If still no date, scrape first 20 pages with `requireDate=false`.
-
-When no date in fallback mode, `posted_date` is set to today.
-
-### Pagination
-- `pageSize = 10`
-- `maxPages = 100`
-- Uses `start=(page-1)*10`
-- Early stop after 3 consecutive stale/out-of-range pages.
-
-### External ID pattern
-- `external_job_id = microsoft_<displayJobId|atsJobId|id>`
+File: `scripts/scrape-microsoft-jobs.ts`. Pages through the careers site in a browser and reads each posting's date, location and description from its own page.
 
 ---
 
-## 3.3 Nvidia (PCSX + Workday)
+## 3.3 Nvidia
 
-File: `scripts/scrape-pcsx-jobs.ts` (`nvidia` mode)
-
-### Source
-Two modes:
-1. Workday CXS (preferred when URL contains `myworkdayjobs.com`)
-2. Nvidia Eightfold PCSX API fallback (`nvidia.eightfold.ai/api/pcsx/search`)
-
-### Filters
-- US location / remote filter.
-- Workday mode can apply `locationHierarchy1` facet from URL.
-
-### Date window
-- `dateWindowDays = 14`
-- Requires posted date in normal mode.
-- Uses `isWithinDaysOrFuture`.
-
-### Fallback behavior
-1. Primary URL with required dates.
-2. `careers_url_1` if available.
-3. If still no dates, first 20 pages with `requireDate=false`.
-
-When no date in fallback mode, `posted_date` can default to today for saved records.
-
-### Pagination
-- `pageSize = 20`
-- `maxPages = 120`
-- Stops on empty/short pages.
-
-### External ID pattern
-- `external_job_id = nvidia_<jobId>`
+File: `scripts/scrape-workday-jobs.ts` with the argument `Nvidia`. Uses the filters in the company's Workday URL. IDs are `nvidia_<requisition>`.
 
 ---
 
@@ -251,34 +192,7 @@ File: `scripts/scrape-ibm-jobs.ts`
 
 ## 3.8 Salesforce
 
-File: `scripts/scrape-salesforce-jobs.ts`
-
-### Source
-- Salesforce careers list pages via Playwright.
-- For jobs missing list-card posted date, detail page is fetched (`context.request.get`) and parsed.
-
-### Filters
-- Base URL includes `country=United States of America`.
-
-### Date window
-- `dateWindowDays = 14`
-- Date is required in current behavior:
-  - jobs without resolvable date are skipped.
-- Uses `isWithinDaysOrFuture`.
-
-### Fallback behavior
-- Script has `careers_url_1` awareness; if no dates found, it logs and can switch source URL context.
-
-### Pagination
-- `maxPages = 30`
-- No-date fallback cap exists in config (`maxPagesNoDate=20`) but primary behavior enforces date through detail recovery.
-
-### External ID pattern
-- `external_job_id = salesforce_<job-id-lowercase>`
-
-### Special behavior
-- Deactivates old Salesforce jobs in DB:
-  - sets `is_active=false` where `posted_date` older than cutoff (`today - 14 days`).
+File: `scripts/scrape-board-jobs.ts` with the argument `Salesforce` (Workday API).
 
 ---
 
@@ -313,30 +227,7 @@ File: `scripts/scrape-accenture-jobs.ts`
 
 ## 3.10 Visa
 
-File: `scripts/scrape-visa-jobs.ts`
-
-### Source
-- Visa search API:
-  - `https://search.visa.com/CAREERS/careers/jobs?q=` (POST)
-
-### Filters
-- City filters loaded dynamically from company `careers_url` query (`cities=` params).
-- If not present, uses default US city list.
-- Country check ensures US only.
-
-### Date window
-- `dateWindowDays = 14`
-- Uses real `createdOn` from API.
-- Uses `isWithinDaysOrFuture`.
-
-### Pagination
-- `pageSize = 100`
-- `maxPages = 30`
-- `from = page * 100`
-- stops on no-new pages / short pages / API end.
-
-### External ID pattern
-- `external_job_id = visa_<refNumber|postingId>`
+File: `scripts/scrape-board-jobs.ts` with the argument `Visa`. Visa moved to Workday in 2026, so its old search API no longer has current jobs.
 
 ---
 
@@ -452,7 +343,7 @@ pnpm exec tsx scripts/scrape-all-jobs.ts microsoft
 Run individual scraper:
 
 ```bash
-pnpm exec tsx scripts/scrape-visa-jobs.ts
+pnpm exec tsx scripts/scrape-board-jobs.ts Visa
 pnpm exec tsx scripts/scrape-amazon-jobs.ts
 ```
 

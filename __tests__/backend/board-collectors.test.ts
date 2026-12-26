@@ -229,6 +229,17 @@ it('merges separate public Oracle qualifications and responsibilities', async ()
   expect(jobs[0].end_date).toBe(today)
 })
 
+it('keeps the jobs it read before a company stops answering', async () => {
+  const page = { total: 40, jobPostings: [row, ...Array.from({ length: 19 }, (_, i) =>
+    ({ title: 'Legal Counsel', externalPath: '/job/Texas/' + i }))] }
+  const answers = replies(page, { jobPostingInfo: { ...detail.jobPostingInfo, timeType: 'Full time', remoteType: 'Hybrid' } })
+  const api = jest.fn(async () => answers.mock.calls.length < 2 ? answers() : { ok: false, status: 503 }) as jest.Mock
+  const { jobs } = await collectBoard('Visa', 1, false, api)
+  expect(jobs).toEqual([expect.objectContaining({ sourceHints: { employmentType: 'Full time' },
+    structuredSourceFields: { department: null, location_type: 'Hybrid' } })])
+  expect(getSourceFailures()).toContain('Visa HTTP 503')
+  await expect(collectBoard('Visa', 1, false, replies().mockResolvedValue({ ok: false, status: 503 }))).rejects.toThrow('503')
+})
 it('retains the first Workday total even when later pages report zero', async () => {
   const page = (offset: number) => ({
     total: offset === 0 ? 41 : 0,

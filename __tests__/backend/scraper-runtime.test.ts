@@ -5,10 +5,12 @@ const mockWrite = jest.fn().mockResolvedValue(1)
 const mockFetch = jest.fn()
 const mockLaunch = jest.fn().mockRejectedValue(new Error('Browser unavailable'))
 let mockRun: () => Promise<void>
+const careersUrl = 'https://amazon.jobs/en/search?cities=Austin'
 const mockCompany = { id: 17, name: 'Test', careers_url: 'https://amazon.jobs/en/search?cities=Austin' }
 jest.mock('@/lib/modules/ingestion/browser', () => ({ navigateSource: async () => {} }))
 jest.mock('playwright', () => ({ chromium: { launch: mockLaunch } }))
-jest.mock('@/lib/modules/ingestion/http', () => ({ fetchSource: mockFetch }))
+jest.mock('@/lib/modules/ingestion/http', () => ({ fetchSource: mockFetch,
+  SourceBlockedError: class extends Error {} }))
 jest.mock('@/scripts/scraper-utils', () => ({
   ...jest.requireActual('@/scripts/scraper-utils'),
   withScraperRun: (_: string, fn: typeof mockRun) => {
@@ -68,19 +70,6 @@ const responses: Record<string, unknown> = {
       hits: [{ _source: { title, description, url, field_keyword_19: 'Austin, TX' }, sort: [Date.now()] }],
     },
   },
-  Visa: {
-    jobDetails: [
-      {
-        refNumber: '123',
-        countryCode: 'US',
-        city: 'Austin',
-        jobTitle: title,
-        jobDescription: description,
-        createdOn: today,
-        applyUrl: url,
-      },
-    ],
-  },
   'JPMorgan Chase': {
     items: [
       {
@@ -124,10 +113,11 @@ it.each(SOURCES.filter((s) => s.script !== 'scrape-board-jobs.ts'))(
     try {
       process.argv = ['node', source.script, ...(source.args || [])]
       jest.isolateModules(() => require('../../scripts/' + source.script))
-      if (source.script === 'scrape-pcsx-jobs.ts') {
-        const http = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 503 }))
-        await expect(mockRun()).rejects.toThrow('Listing HTTP 503')
-        expect(http).toHaveBeenCalledTimes(1)
+      if (source.script === 'scrape-workday-jobs.ts') {
+        mockCompany.careers_url = 'https://test.wd5.myworkdayjobs.com/External'
+        mockFetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
+        await expect(mockRun()).rejects.toThrow('Workday HTTP 503')
+        expect(mockFetch).toHaveBeenCalledTimes(1)
         expect(mockWrite).not.toHaveBeenCalled()
       } else if (source.kind === 'browser') {
         await expect(mockRun()).rejects.toThrow('Browser unavailable')
@@ -148,9 +138,67 @@ it.each(SOURCES.filter((s) => s.script !== 'scrape-board-jobs.ts'))(
       }
     } finally {
       process.argv = args
+      mockCompany.careers_url = careersUrl
     }
   },
 )
+
+describe('Workday sites', () => {
+  const run = async (name: string, ...answers: unknown[]) => {
+    const args = process.argv
+    process.argv = ['node', 'scrape-workday-jobs.ts', name]
+    mockCompany.careers_url = 'https://test.wd5.myworkdayjobs.com/en-US/External?timeType=full&jobFamilyGroup=a&jobFamilyGroup=b'
+    mockFetch.mockReset()
+    for (const answer of answers) mockFetch.mockResolvedValueOnce(answer instanceof Response ? answer : Response.json(answer))
+    try {
+      jest.isolateModules(() => require('../../scripts/scrape-workday-jobs'))
+      await mockRun()
+    } finally {
+      process.argv = args
+      mockCompany.careers_url = careersUrl
+    }
+  }
+  const saved = () => mockWrite.mock.calls.flatMap(([jobs]) => jobs)
+  const row = (id: string, extra = {}) => ({ title, externalPath: '/job/x/Role_' + id, locationsText: '6 Locations',
+    postedOn: 'Posted Today', bulletFields: [id], ...extra })
+  const detail = (extra = {}) => ({ jobPostingInfo: { title, jobDescription: description, startDate: today,
+    location: 'US, TX, Austin', country: { descriptor: 'United States of America' }, timeType: 'Full time',
+    remoteType: 'On-Site', ...extra } })
+
+  it('applies the filters from the career URL and reads jobs listed by a location count', async () => {
+    await run('Nvidia', { total: 1, jobPostings: [row('JR1')] }, detail())
+    const [address, init] = mockFetch.mock.calls[0]
+    expect(address).toBe('https://test.wd5.myworkdayjobs.com/wday/cxs/test/External/jobs')
+    expect(JSON.parse(init.body).appliedFacets).toEqual({ timeType: ['full'], jobFamilyGroup: ['a', 'b'] })
+    expect(saved()).toEqual([expect.objectContaining({ external_job_id: 'nvidia_JR1', posted_date: today,
+      sourceHints: { employmentType: 'Full time' }, structuredSourceFields: { location_type: 'Onsite' },
+      job_url: 'https://test.wd5.myworkdayjobs.com/en-US/External/job/x/Role_JR1' })])
+  })
+
+  it('skips old, foreign, unrelated and repeated postings', async () => {
+    await run('AT&T', { total: 6, jobPostings: [row('1', { postedOn: 'Posted 30+ Days Ago' }),
+      row('2', { title: 'Store Associate' }), row('3', { locationsText: 'Bangalore, India' }), row('4'), row('4'), row('5')] },
+    detail({ country: { descriptor: 'India' } }), detail({ startDate: '2000-01-01' }))
+    expect(mockFetch).toHaveBeenCalledTimes(3)
+    expect(saved()).toEqual([])
+  })
+
+  it('keeps saved pages when the site fails later', async () => {
+    const first = { total: 21, jobPostings: [row('1'), ...Array.from({ length: 19 }, (_, i) =>
+      row('x' + i, { title: 'Store Associate' }))] }
+    await expect(run('Walmart', first, detail(), new Response('<html>Maintenance</html>'))).rejects.toThrow('unavailable')
+    expect(saved()).toHaveLength(1)
+  })
+
+  it('opens the CVS page only when the API gives no location', async () => {
+    const close = jest.fn()
+    mockLaunch.mockResolvedValueOnce({ close, newPage: async () => ({ close: async () => {}, waitForFunction: async () => {},
+      locator: () => ({ innerText: async () => title + '\nJob ID: R12\nLocation:\nAustin, Texas, United States\nDescription\n' }) }) })
+    await run('CVS', { total: 1, jobPostings: [row('R12')] }, detail({ location: '6 Locations' }))
+    expect(saved()[0].location).toBe('Austin, Texas, United States')
+    expect(close).toHaveBeenCalled()
+  })
+})
 it('publishes only source-backed conditions and qualification groups', () => {
   const fact = { value: null, evidence: null }
   const quote = (value: string) => ({ value, evidence: value })

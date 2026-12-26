@@ -22,6 +22,7 @@ describe('Staples source parser', () => {
     expect(parseStaplesPosting(html)).toEqual({
       title: 'Transportation Manager',
       postedDate: '2026-10-17',
+      employmentType: '',
       descriptionHtml: '<p>Coordinate supply chain projects.</p>',
       location: 'Framingham, Massachusetts, United States',
       jobId: '76313',

@@ -129,6 +129,11 @@ export async function fetchRenderedSource(input: string | URL, fetchImpl: typeof
   return html
 }
 
+// Longest pause an employer may ask for, and how often to wait before giving up.
+const MAX_COOLDOWN_MS = 90000
+const MAX_COOLDOWNS = 4
+let spacing = 500
+
 export function rateLimitWait(value: string | null, attempt: number, now = Date.now()) {
   const fallback = 5000 * 2 ** attempt
   if (!value) return fallback
@@ -144,7 +149,7 @@ async function throttleStart() {
   try {
     const wait = Math.max(0, nextAllowedAt - Date.now())
     if (wait) await delay(wait)
-    nextAllowedAt = Date.now() + 500
+    nextAllowedAt = Date.now() + spacing
   } finally { release() }
 }
 
@@ -152,6 +157,7 @@ async function throttleStart() {
 export async function fetchSource(input: string | URL, init: RequestInit = {}, fetchImpl: typeof fetch = fetch): Promise<Response> {
   while (active >= 4) await new Promise<void>(resolve => waiters.push(resolve))
   active++
+  let cooldowns = 0
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
       await throttleStart()
@@ -161,11 +167,14 @@ export async function fetchSource(input: string | URL, init: RequestInit = {}, f
         const response = await fetchImpl(input, { ...init, signal: controller.signal })
         if (await isBlockedResponse(response)) {
           if (response.status === 429) {
-            const wait = rateLimitWait(response.headers.get('retry-after'), attempt)
+            const wait = rateLimitWait(response.headers.get('retry-after'), cooldowns)
             // End this run if the employer's requested cooldown exceeds our retry budget.
-            if (attempt === 2 || wait > 30000)
+            if (cooldowns++ >= MAX_COOLDOWNS || wait > MAX_COOLDOWN_MS)
               throw new SourceBlockedError(new URL(String(input)).hostname, response.status)
-            await delay(wait)
+            // Pause every request of this run, then continue more slowly.
+            spacing = Math.min(spacing * 2, 2000)
+            nextAllowedAt = Math.max(nextAllowedAt, Date.now() + wait)
+            attempt--
             continue
           }
           if ((!init.method || init.method.toUpperCase() === 'GET') && !init.body && fallbackMode() !== 'none') {

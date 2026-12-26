@@ -5,6 +5,7 @@ export interface StructuredPosting {
   postedDate: string | null
   location: string
   jobId: string
+  employmentType: string
 }
 
 function firstText(value: unknown): string {
@@ -39,6 +40,7 @@ export function parseJobPosting(html: string): StructuredPosting | null {
         location: [fields.addressLocality, fields.addressRegion, fields.addressCountry]
           .map(firstText).filter(Boolean).join(', '),
         jobId: firstText(identifier),
+        employmentType: [posting.employmentType].flat().map(firstText).filter(Boolean).join(' '),
       }
     }
   }

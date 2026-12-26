@@ -221,6 +221,20 @@ export function isUSA(countryCode: string): boolean {
     return USA_LOCATION_PATTERNS.has(normalized)
 }
 
+const FOREIGN_COUNTRIES = new Set(['india', 'germany', 'canada', 'israel', 'mexico', 'united kingdom', 'uk', 'ireland',
+    'france', 'spain', 'italy', 'poland', 'netherlands', 'sweden', 'switzerland', 'japan', 'china', 'south korea', 'korea',
+    'singapore', 'australia', 'brazil', 'argentina', 'colombia', 'costa rica', 'philippines', 'taiwan', 'malaysia',
+    'romania', 'czech republic', 'czechia', 'hungary', 'portugal', 'belgium', 'austria', 'denmark', 'norway', 'finland',
+    'united arab emirates', 'saudi arabia', 'south africa', 'egypt', 'turkey', 'vietnam', 'thailand', 'indonesia', 'tbilisi'])
+
+// Country codes that are also state codes, next to a large city in that country.
+const FOREIGN_CITY_CODE = new RegExp([
+    '\\b(?:bangalore|bengaluru|hyderabad|pune|chennai|mumbai|new delhi|noida|gurgaon|gurugram|kolkata)\\b.*\\bIN\\b',
+    '\\b(?:berlin|munich|m[uü]nchen|hamburg|frankfurt|stuttgart|cologne)\\b.*\\bDE\\b',
+    '\\b(?:toronto|vancouver|montreal|ottawa|calgary|waterloo|markham)\\b.*\\bCA\\b',
+    '\\b(?:tel[ -]aviv|haifa|jerusalem|herzliya|yokneam|ra\'?anana)\\b.*\\bIL\\b',
+].join('|'), 'i')
+
 /**
  * Check if a location string contains a US location.
  * Handles formats like "San Francisco, CA", "New York, NY, USA", "United States", etc.
@@ -228,6 +242,11 @@ export function isUSA(countryCode: string): boolean {
 export function isUSLocation(location: string): boolean {
     if (!location) return false
     const upper = location.toUpperCase().trim()
+
+    // A country or a city outside the US can end in a US state code or name.
+    const last = location.split(/[,;]| - /).pop()!.trim().toLowerCase()
+    const named = upper.includes('UNITED STATES') || /\bUSA?\b|U\.S\./.test(location)
+    if (!named && (FOREIGN_COUNTRIES.has(last) || FOREIGN_CITY_CODE.test(location))) return false
 
     // Direct country match
     if (USA_LOCATION_PATTERNS.has(location.trim())) return true

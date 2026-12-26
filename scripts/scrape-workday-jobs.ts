@@ -1,36 +1,28 @@
-import { noteSourceFailure } from '../lib/modules/ingestion/health'
-import { cvsLocation, workdayLocation } from '../lib/modules/ingestion/details'
-import { routeRole } from '../lib/modules/ingestion/domains'
-import { navigateSource } from '../lib/modules/ingestion/browser'
 /**
  * Generic Workday Jobs Scraper
  *
- * Scrapes job listings from any Workday-powered careers site using the CXS API.
- * Works for: CVS, AT&T, Walmart, and any other *.myworkdayjobs.com site.
+ * Reads the public CXS API behind any *.myworkdayjobs.com site, using the filters
+ * in the company's career URL. A browser is only needed when CVS hides a location.
  *
- * Usage:
- *   pnpm exec tsx scripts/scrape-workday-jobs.ts <companyName>
- *   e.g. pnpm exec tsx scripts/scrape-workday-jobs.ts "CVS"
+ * Usage: pnpm exec tsx scripts/scrape-workday-jobs.ts "CVS"
  */
 
-import { chromium } from 'playwright'
+import { chromium, type Browser } from 'playwright'
+import { navigateSource } from '../lib/modules/ingestion/browser'
+import { cvsLocation, workdayLocation, workdayWorkMode } from '../lib/modules/ingestion/details'
+import { routeRole } from '../lib/modules/ingestion/domains'
+import { noteSourceFailure } from '../lib/modules/ingestion/health'
+import { fetchSource } from '../lib/modules/ingestion/http'
+import { currentPosting } from '../lib/modules/ingestion/window'
 import {
-    DbJob, getCompany, upsertJobsBatch, getCompanyJobCount, logSummary,
-    isUSLocation, isWithinDaysOrFuture, parsePostedDate,
-    cleanHtml, extractPayRange, truncateField, parseRelativePostedDate,
-    detectSecurityClearance, detectH1BSponsorship,
-    determineLocationType, determineEmploymentType,
-    sleep, randomDelay, withScraperRun, parseDescriptionQualifications,
-    normalizeDepartment,
+    type DbJob, cleanHtml, getCompany, getCompanyJobCount, isUSLocation, logSummary,
+    parsePostedDate, parseRelativePostedDate, truncateField, upsertJobsBatch, withScraperRun,
 } from './scraper-utils'
 
-const CONFIG = {
-    pageSize: 20,
-    maxPages: 120,
-    dateWindowDays: 14,
-}
-
-/* ─── Workday types ────────────────────────────────────────────────────── */
+const PAGE_SIZE = 20
+const MAX_PAGES = 120
+// The orchestrator stops a company after ten minutes. Finish cleanly before that.
+const TIME_BUDGET_MS = 510_000
 
 type WorkdayPosting = {
     title?: string
@@ -40,309 +32,187 @@ type WorkdayPosting = {
     bulletFields?: string[]
 }
 
-type WorkdayListResponse = {
-    total?: number
-    jobPostings?: WorkdayPosting[]
+type WorkdayDetail = {
+    title?: string
+    jobDescription?: string
+    additionalLocations?: string[]
+    location?: string
+    country?: { descriptor?: string } | null
+    remoteType?: string
+    timeType?: string
+    postedOn?: string
+    startDate?: string
+    endDate?: string
 }
 
-type WorkdayDetailsResponse = {
-    jobPostingInfo?: {
-        title?: string
-        jobDescription?: string
-        additionalLocations?: string[]
-        location?: string
-        timeType?: string
-        postedOn?: string
-        startDate?: string
-    }
-}
-
-/* ─── Date parser for Workday "Posted X days ago" format ───────────────── */
-
-/* ─── Main scraper ─────────────────────────────────────────────────────── */
-
-async function scrapeWorkdayJobs(companyName: string) {
-    console.log(`🚀 Workday Scraper: ${companyName}`)
-    console.log(`📅 Fetching jobs posted in the last ${CONFIG.dateWindowDays} days`)
-    console.log(`🔍 Filters: USA\n`)
-
-    const company = await getCompany(companyName)
-    console.log(`✅ Company: ${company.name} (id: ${company.id})`)
-
-    const urls = [company.careers_url, company.careers_url_1].filter(Boolean) as string[]
-    if (urls.length === 0) {
-        throw new Error(`No careers URL for ${companyName}`)
-    }
-
-    const allJobs: DbJob[] = []
-    const globalSeenIds = new Set<string>()
-
-    for (const [urlIdx, careerUrl] of urls.entries()) {
-        if (urlIdx > 0) console.log(`\n🔗 Scraping secondary URL (careers_url_1)...`)
-        console.log(`🔗 Career URL: ${careerUrl}`)
-
-        const jobs = await scrapeOneWorkdayUrl(company, careerUrl, globalSeenIds)
-        allJobs.push(...jobs)
-        console.log(`📊 Got ${jobs.length} jobs from URL ${urlIdx + 1}`)
-    }
-
-    console.log(`\n📊 Total jobs collected: ${allJobs.length}`)
-    if (allJobs.length === 0) {
-        console.log('⚠️  No jobs found.')
-        return
-    }
-
-    const idPrefix = companyName.toLowerCase().replace(/[^a-z0-9]/g, '')
-
-    // Set external_job_id prefix
-    for (const job of allJobs) {
-        if (!job.external_job_id.startsWith(`${idPrefix}_`)) {
-            job.external_job_id = `${idPrefix}_${job.external_job_id}`
-        }
-    }
-
-    console.log(`\n🗄️  Upserting ${allJobs.length} jobs into Supabase...`)
-    const upsertedCount = await upsertJobsBatch(allJobs)
-    const dbCount = await getCompanyJobCount(company.id)
-    logSummary(companyName, allJobs.length, upsertedCount, dbCount, urls[0])
-}
-
-async function scrapeOneWorkdayUrl(
-    company: { id: number; name: string },
-    careerUrl: string,
-    globalSeenIds: Set<string>,
-): Promise<DbJob[]> {
-    const browser = await chromium.launch({ headless: true })
-    const context = await browser.newContext({
-        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        viewport: { width: 1280, height: 900 },
-    })
-    const page = await context.newPage()
-
-    try {
-        await navigateSource(page, careerUrl, { waitUntil: 'domcontentloaded', timeout: 90000 })
-        await sleep(2000)
-
-        // Extract tenant/site info from the Workday page URL
-        const sourceInfo = await page.evaluate(() => {
-            const pathParts = window.location.pathname.split('/').filter(Boolean)
-            const tenant = window.location.hostname.split('.')[0] || ''
-            // Workday URLs: /{site} or /{lang}/{site} or /{lang}/{site}/jobs
-            // If first part looks like a language code, second part is the site
-            const isLang = /^[a-z]{2}(-[A-Z]{2})?$/.test(pathParts[0] || '')
-            const lang = isLang ? pathParts[0] : 'en-US'
-            const site = isLang ? (pathParts[1] || '') : (pathParts[0] || '')
-            return {
-                origin: window.location.origin,
-                tenant,
-                lang,
-                site,
-                fullUrl: window.location.href,
-            }
-        })
-
-        // Parse applied facets from the URL query parameters
-        const appliedFacets = parseWorkdayFacets(careerUrl)
-
-        console.log(`   Tenant: ${sourceInfo.tenant}, Site: ${sourceInfo.site}`)
-        console.log(`   Applied facets: ${Object.keys(appliedFacets).length}`)
-
-        const collectedJobs: DbJob[] = []
-        const idPrefix = company.name.toLowerCase().replace(/[^a-z0-9]/g, '')
-        let consecutiveEmpty = 0
-
-        for (let pageNum = 1; pageNum <= CONFIG.maxPages; pageNum++) {
-            const offset = (pageNum - 1) * CONFIG.pageSize
-            console.log(`📄 Page ${pageNum} (offset=${offset})...`)
-
-            const list = await page.evaluate(async (args) => {
-                const endpoint = `/wday/cxs/${args.tenant}/${args.site}/jobs`
-                const body: Record<string, unknown> = {
-                    limit: args.limit,
-                    offset: args.offset,
-                    searchText: '',
-                    appliedFacets: args.appliedFacets,
-                }
-                const res = await fetch(endpoint, {
-                    method: 'POST',
-                    headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify(body),
-                })
-                if (!res.ok) return null
-                return await res.json() as WorkdayListResponse
-            }, {
-                tenant: sourceInfo.tenant,
-                site: sourceInfo.site,
-                limit: CONFIG.pageSize,
-                offset,
-                appliedFacets,
-            })
-
-            if (!Array.isArray(list?.jobPostings) || (!list.jobPostings.length && (!offset || offset < (list.total || 0)))) throw new Error('Missing Workday listings or failed request')
-            if (!list.jobPostings.length) {
-                console.log('📭 No more jobs found. Done.')
-                break
-            }
-
-            let newJobs = 0
-            let dateSkipped = 0
-
-            for (const p of list.jobPostings) {
-                const title = (p.title || '').trim()
-                const externalPath = (p.externalPath || '').trim()
-                const fallbackId = externalPath.split('_').pop()?.trim() || ''
-                const id = (p.bulletFields?.[0] || fallbackId || '').trim()
-                if (!id || !title || globalSeenIds.has(id)) continue
-                globalSeenIds.add(id)
-
-                const postedDate = parseRelativePostedDate(p.postedOn)
-                if (!postedDate || !isWithinDaysOrFuture(postedDate, CONFIG.dateWindowDays)) {
-                    dateSkipped++
-                    continue
-                }
-
-                const location = (p.locationsText || '').trim()
-                if (location && !isUSLocation(location) && !location.toLowerCase().includes('remote')) {
-                    continue
-                }
-
-                if (!routeRole(title)) continue
-                // Fetch detail page for full description
-                const details = await page.evaluate(async (args) => {
-                    if (!args.externalPath) return null
-                    const endpoint = `/wday/cxs/${args.tenant}/${args.site}${args.externalPath}`
-                    const res = await fetch(endpoint)
-                    if (!res.ok) return null
-                    return await res.json() as WorkdayDetailsResponse
-                }, {
-                    tenant: sourceInfo.tenant,
-                    site: sourceInfo.site,
-                    externalPath,
-                })
-
-                const detail = details?.jobPostingInfo
-                if (!detail?.jobDescription) throw new Error('Workday job detail missing')
-                const detailDescription = cleanHtml(detail?.jobDescription || '')
-                const quals = parseDescriptionQualifications(detailDescription)
-                let detailLocation = workdayLocation(detail, location)
-                const cvsId = id.match(/^R\d+/)?.[0]
-                if (!detailLocation && company.name === 'CVS' && cvsId) {
-                    const slug = externalPath.split('/').pop()?.split('_')[0].replace(/-+/g, '-')
-                    const posting = await context.newPage()
-                    try {
-                        await navigateSource(posting, 'https://jobs.cvshealth.com/us/en/job/' + cvsId + '/' + encodeURIComponent(slug || ''), {
-                            waitUntil: 'domcontentloaded', timeout: 30000,
-                        })
-                        await posting.waitForFunction(id => document.body?.innerText.includes(id), cvsId, { timeout: 12000 })
-                        detailLocation = cvsLocation(await posting.locator('body').innerText(), cvsId, title)
-                    } catch {
-                        noteSourceFailure('CVS location lookup failed')
-                    } finally {
-                        await posting.close()
-                    }
-                }
-                if (!detailLocation) {
-                    noteSourceFailure('Workday location unavailable')
-                    continue
-                }
-                const detailPosted = parsePostedDate(detail.startDate || null)
-                    || parseRelativePostedDate(detail.postedOn)
-                    || postedDate
-
-                if (!detailPosted || !isWithinDaysOrFuture(detailPosted, CONFIG.dateWindowDays)) {
-                    dateSkipped++
-                    continue
-                }
-
-                const textForSignals = [
-                    title, detailLocation, detail?.timeType || '', detailDescription,
-                ].filter(Boolean).join('\n')
-
-                const publicPath = externalPath
-                    ? `/${sourceInfo.lang}/${sourceInfo.site}${externalPath}`
-                    : `/${sourceInfo.lang}/${sourceInfo.site}`
-                const detailsUrl = `${sourceInfo.origin}${publicPath}`
-
-                const job: DbJob = {
-                    company_id: company.id,
-                    external_job_id: `${idPrefix}_${id}`,
-                    title: truncateField(detail?.title?.trim() || title),
-                    location: truncateField(detailLocation),
-                    location_type: determineLocationType(detailLocation, detailDescription),
-                    department: normalizeDepartment('General', detail?.title?.trim() || title),
-                    employment_type: determineEmploymentType(`${detail?.timeType || ''} ${title}`),
-                    posted_date: detailPosted,
-                    description: textForSignals,
-                    summary: truncateField(`${title} at ${company.name} - ${detailLocation}`),
-                    required_qualifications: quals.required,
-                    preferred_qualifications: quals.preferred,
-                    pay_range: truncateField(extractPayRange(textForSignals)),
-                    security_clearance: detectSecurityClearance(textForSignals),
-                    h1b_sponsorship: detectH1BSponsorship(textForSignals),
-                    sourceHints: { employmentType: detail?.timeType || '' },
-                    job_url: truncateField(detailsUrl),
-                    is_active: true,
-                }
-
-                collectedJobs.push(job)
-                newJobs++
-            }
-
-            console.log(`   ✅ ${newJobs} new jobs (${collectedJobs.length} total), ${dateSkipped} date-skipped`)
-
-            if (dateSkipped === list.jobPostings.length) consecutiveEmpty++
-            else consecutiveEmpty = 0
-
-            if (consecutiveEmpty >= 3) {
-                console.log('📭 Consecutive out-of-range pages reached. Stopping early.')
-                break
-            }
-
-            if (list.jobPostings.length < CONFIG.pageSize) {
-                console.log('📭 Last page reached. Done.')
-                break
-            }
-
-            await sleep(randomDelay(500, 1200))
-        }
-
-        return collectedJobs
-    } finally {
-        await browser.close()
-    }
-}
-
-/**
- * Parse Workday URL query parameters into appliedFacets object.
- * Workday URLs use repeated param names for multi-value facets.
- */
-function parseWorkdayFacets(url: string): Record<string, string[]> {
+/** Split a career URL into its API address and the filters chosen on the site. */
+export function workdaySource(careerUrl: string) {
+    const url = new URL(careerUrl)
+    const parts = url.pathname.split('/').filter(Boolean)
+    const hasLanguage = /^[a-z]{2}(-[A-Z]{2})?$/.test(parts[0] || '')
+    const language = hasLanguage ? parts[0] : 'en-US'
+    const site = parts[hasLanguage ? 1 : 0]
+    if (!url.hostname.endsWith('.myworkdayjobs.com') || !site) throw new Error('Not a Workday career URL')
     const facets: Record<string, string[]> = {}
-    try {
-        const parsed = new URL(url)
-        const knownFacets = [
-            'locationCountry', 'locationHierarchy1', 'locationHierarchy2',
-            'jobFamilyGroup', 'jobFamily', 'timeType', 'workerSubType',
-        ]
-        for (const key of knownFacets) {
-            const values = parsed.searchParams.getAll(key)
-            if (values.length > 0) {
-                facets[key] = values
-            }
-        }
-    } catch { /* ignore parse errors */ }
-    return facets
+    for (const key of ['locationCountry', 'locationHierarchy1', 'locationHierarchy2',
+        'jobFamilyGroup', 'jobFamily', 'timeType', 'workerSubType']) {
+        const values = url.searchParams.getAll(key)
+        if (values.length) facets[key] = values
+    }
+    return {
+        api: `${url.origin}/wday/cxs/${url.hostname.split('.')[0]}/${site}`,
+        page: `${url.origin}/${language}/${site}`,
+        facets,
+    }
 }
 
-/* ─── Entry point ──────────────────────────────────────────────────────── */
+async function readJson(url: string, body?: object) {
+    const headers = { Accept: 'application/json', 'Accept-Language': 'en-US' }
+    const response = await fetchSource(url, body
+        ? { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : { headers })
+    // During maintenance Workday answers with an error or an HTML notice.
+    if (!response.ok) throw new Error(`Workday HTTP ${response.status}`)
+    return response.json().catch(() => { throw new Error('Workday is unavailable or returned a non-JSON page') })
+}
+
+async function scrape(companyName: string) {
+    const company = await getCompany(companyName)
+    const urls = [company.careers_url, company.careers_url_1].filter(Boolean) as string[]
+    if (!urls.length) throw new Error(`No careers URL for ${companyName}`)
+
+    const deadline = Date.now() + TIME_BUDGET_MS
+    const prefix = companyName.toLowerCase().replace(/[^a-z0-9]/g, '')
+    const seen = new Set<string>()
+    let browser: Browser | undefined
+    let collected = 0
+    let written = 0
+
+    async function cvsPageLocation(id: string, title: string, path: string) {
+        browser ??= await chromium.launch({ headless: true })
+        const page = await browser.newPage()
+        try {
+            const slug = path.split('/').pop()?.split('_')[0].replace(/-+/g, '-') || ''
+            await navigateSource(page, `https://jobs.cvshealth.com/us/en/job/${id}/${encodeURIComponent(slug)}`,
+                { waitUntil: 'domcontentloaded', timeout: 30000 })
+            await page.waitForFunction(value => document.body?.innerText.includes(value), id, { timeout: 12000 })
+            return cvsLocation(await page.locator('body').innerText(), id, title)
+        } catch {
+            noteSourceFailure('CVS location lookup failed')
+            return ''
+        } finally {
+            await page.close()
+        }
+    }
+
+    async function readPosting(source: ReturnType<typeof workdaySource>, posting: WorkdayPosting): Promise<DbJob | null> {
+        const listed = (posting.title || '').trim()
+        const path = (posting.externalPath || '').trim()
+        const id = (posting.bulletFields?.[0] || path.split('_').pop() || '').trim()
+        if (!id || !listed || !path || seen.has(id)) return null
+        seen.add(id)
+        if (/30\+/.test(posting.postedOn || '')) return null
+        const listedDate = parseRelativePostedDate(posting.postedOn)
+        if (listedDate && !currentPosting(listedDate)) return null
+        if (!routeRole(listed)) return null
+        // "6 Locations" names no country. The posting itself does.
+        const listedLocation = (posting.locationsText || '').trim()
+        const counted = /^\d+ locations?$/i.test(listedLocation)
+        if (listedLocation && !counted && !isUSLocation(listedLocation) && !/remote/i.test(listedLocation)) return null
+
+        const detail = (await readJson(source.api + path) as { jobPostingInfo?: WorkdayDetail }).jobPostingInfo
+        const description = cleanHtml(detail?.jobDescription || '')
+        if (!detail || !description) {
+            noteSourceFailure('Workday job detail missing')
+            return null
+        }
+        const country = detail.country?.descriptor || ''
+        if (country && !/^United States( of America)?$/.test(country)) return null
+        const title = detail.title?.trim() || listed
+        let location = workdayLocation(detail, listedLocation)
+        const cvsId = companyName === 'CVS' ? id.match(/^R\d+/)?.[0] : undefined
+        if (!location && cvsId) location = await cvsPageLocation(cvsId, title, path)
+        if (!location) {
+            noteSourceFailure('Workday location unavailable')
+            return null
+        }
+        if (!country && !isUSLocation(location) && !/remote/i.test(location)) return null
+        const posted = parsePostedDate(detail.startDate) || parseRelativePostedDate(detail.postedOn) || listedDate
+        const end = detail.endDate?.slice(0, 10) || null
+        if (!posted || !currentPosting(posted, end)) return null
+
+        return {
+            company_id: company.id,
+            external_job_id: `${prefix}_${id}`,
+            title: truncateField(title),
+            location: truncateField(location),
+            location_type: null,
+            department: '',
+            employment_type: null,
+            posted_date: posted,
+            end_date: end,
+            description,
+            summary: '',
+            required_qualifications: [],
+            preferred_qualifications: [],
+            pay_range: '',
+            security_clearance: 'N/A',
+            h1b_sponsorship: 'N/A',
+            structuredSourceFields: { location_type: workdayWorkMode(detail.remoteType) },
+            sourceHints: { employmentType: detail.timeType || '' },
+            job_url: truncateField(source.page + path),
+            is_active: true,
+        }
+    }
+
+    try {
+        sites: for (const careerUrl of urls) {
+            const source = workdaySource(careerUrl)
+            let total = 0
+            let oldPages = 0
+            for (let page = 0; page < MAX_PAGES; page++) {
+                const offset = page * PAGE_SIZE
+                const list = await readJson(source.api + '/jobs',
+                    { limit: PAGE_SIZE, offset, searchText: '', appliedFacets: source.facets }) as
+                    { total?: number, jobPostings?: WorkdayPosting[] }
+                const postings = list.jobPostings
+                // Some sites report a total of zero after the first page.
+                if (!page) total = list.total || 0
+                if (!Array.isArray(postings) || (!postings.length && offset < total) || (!page && !total)) {
+                    throw new Error('Missing Workday listings')
+                }
+                const jobs: DbJob[] = []
+                for (const posting of postings) {
+                    const job = await readPosting(source, posting)
+                    if (job) jobs.push(job)
+                }
+                // Save each page, so a later failure keeps what was already read.
+                collected += jobs.length
+                if (jobs.length) written += await upsertJobsBatch(jobs)
+                console.log(`${companyName} page ${page + 1}: ${jobs.length} eligible, ${offset + postings.length} of ${total} read`)
+
+                const old = postings.length > 0 && postings.every(posting => {
+                    const day = parseRelativePostedDate(posting.postedOn)
+                    return /30\+/.test(posting.postedOn || '') || (day !== null && !currentPosting(day))
+                })
+                oldPages = old ? oldPages + 1 : 0
+                if (oldPages >= 3 || offset + postings.length >= total) break
+                if (page === MAX_PAGES - 1) noteSourceFailure('Workday page limit reached')
+                if (Date.now() > deadline) {
+                    noteSourceFailure('Workday time limit reached')
+                    break sites
+                }
+            }
+        }
+    } finally {
+        await browser?.close()
+    }
+    logSummary(companyName, collected, written, await getCompanyJobCount(company.id), urls[0])
+}
 
 const companyArg = process.argv[2]
-if (!companyArg) {
-    console.error('Usage: pnpm exec tsx scripts/scrape-workday-jobs.ts <companyName>')
-    process.exit(1)
-}
-
-withScraperRun(companyArg, () => scrapeWorkdayJobs(companyArg)).catch(err => {
-    console.error('💥 Fatal error:', err)
-    process.exit(1)
+if (!companyArg) throw new Error('Usage: scrape-workday-jobs.ts <companyName>')
+withScraperRun(companyArg, () => scrape(companyArg)).catch(error => {
+    console.error(error)
+    process.exitCode = 1
 })

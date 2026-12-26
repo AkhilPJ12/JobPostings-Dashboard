@@ -83,6 +83,20 @@ describe('source challenge handling', () => {
     } finally { global.fetch = previousFetch }
   })
 
+  it('loads a busy page again after a pause instead of treating it as blocked', async () => {
+    jest.useFakeTimers()
+    try {
+      const answer = (status: number) => ({ status: () => status, headers: () => ({}) })
+      const page = { on: jest.fn(), content: async () => '<h1>Jobs</h1>', setContent: jest.fn(),
+        goto: jest.fn().mockResolvedValueOnce(answer(429)).mockResolvedValue(answer(200)) }
+      const done = navigateSource(page as unknown as Page, 'https://careers.example.com/jobs')
+      await jest.advanceTimersByTimeAsync(5000)
+      await done
+      expect(page.goto).toHaveBeenCalledTimes(2)
+      expect(page.setContent).not.toHaveBeenCalled()
+    } finally { jest.useRealTimers() }
+  })
+
   it('uses the free Scrapling HTTP fallback on a blocked GET', async () => {
     process.env.SCRAPING_FALLBACK = 'scrapling'
     process.env.SCRAPINGBEE_API_KEY = 'must-not-be-used'
@@ -109,6 +123,28 @@ describe('source challenge handling', () => {
     expect(jest.mocked(fetchWithScrapling).mock.calls.map(call => call[1])).toEqual(['http', 'browser'])
     expect(getSourceFailures()).toEqual([])
   })
+})
+
+it('waits out repeated rate limits, slows down, and then gives up', async () => {
+  jest.useFakeTimers()
+  // Its own module copy keeps the slower pace out of the other tests.
+  let http!: typeof import('@/lib/modules/ingestion/http')
+  jest.isolateModules(() => { http = require('@/lib/modules/ingestion/http') })
+  try {
+    const limited = () => new Response('Wait', { status: 429 })
+    const read = jest.fn().mockResolvedValueOnce(limited()).mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(limited()).mockResolvedValue(new Response('{}'))
+    const pending = http.fetchSource('https://careers.example.org/a', {}, read)
+    await jest.advanceTimersByTimeAsync(34000)
+    expect(read).toHaveBeenCalledTimes(3)
+    await jest.advanceTimersByTimeAsync(4000)
+    expect((await pending).ok).toBe(true)
+    const always = jest.fn().mockImplementation(async () => limited())
+    const failed = expect(http.fetchSource('https://careers.example.org/b', {}, always)).rejects.toBeInstanceOf(http.SourceBlockedError)
+    await jest.advanceTimersByTimeAsync(90000)
+    await failed
+    expect(always).toHaveBeenCalledTimes(5)
+  } finally { jest.useRealTimers() }
 })
 
 it('honors employer cooldowns in either Retry-After format', async () => {
